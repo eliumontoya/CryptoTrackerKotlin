@@ -2,6 +2,9 @@ package info.eliumontoyasadec.cryptotracker.ui.admin.setup
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 
 data class SetupInitialUiState(
@@ -34,8 +37,7 @@ class SetupInitialViewModel(
     private val ops: SetupInitialOps
 ) : ViewModel() {
 
-    var state: SetupInitialUiState = SetupInitialUiState()
-        private set
+    var state by mutableStateOf(SetupInitialUiState())
 
     fun dispatch(action: SetupInitialAction) {
         when (action) {

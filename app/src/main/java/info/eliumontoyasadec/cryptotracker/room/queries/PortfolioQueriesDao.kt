@@ -12,9 +12,9 @@ interface PortfolioQueriesDao {
             w.portfolioId               AS portfolioId,
             h.assetId                   AS assetId,
             IFNULL(SUM(h.quantity), 0)  AS quantity,
-            0.0                         AS costUsd,
-            0.0                         AS realizedUsd,
-            0.0                         AS pnlUsd,
+            COALESCE(SUM(h.costUsd), 0) AS costUsd,
+            COALESCE(SUM(h.realizedSalesUsd), 0) AS realizedUsd,
+            COALESCE(SUM(h.realizedPnlUsd), 0) AS pnlUsd,
             MAX(h.updatedAt)            AS updatedAt
         FROM holdings h
         INNER JOIN wallets w ON w.walletId = h.walletId
@@ -27,8 +27,8 @@ interface PortfolioQueriesDao {
     @Query("""
         SELECT
             :portfolioId                          AS portfolioId,
-            0.0                                   AS investedUsd,
-            0.0                                   AS realizedUsd,
+            COALESCE(SUM(h.costUsd), 0)           AS investedUsd,
+            COALESCE(SUM(h.realizedSalesUsd), 0)  AS realizedUsd,
             MAX(h.updatedAt)                      AS updatedAt
         FROM holdings h
         INNER JOIN wallets w ON w.walletId = h.walletId

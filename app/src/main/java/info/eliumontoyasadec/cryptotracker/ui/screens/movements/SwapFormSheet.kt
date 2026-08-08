@@ -11,7 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
- import androidx.compose.material3.Button
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.FilterChip
@@ -29,18 +30,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
- import androidx.compose.ui.unit.dp
-import info.eliumontoyasadec.cryptotracker.domain.model.Wallet
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import info.eliumontoyasadec.cryptotracker.domain.model.Wallet
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+data class SwapAssetOption(
+    val assetId: String,
+    val label: String
+)
+
 data class SwapDraft(
-    val id: Long? = null,
-    val walletId: Long? = null,              // ✅ Opción A: id real
-    val fromCrypto: CryptoFilter = CryptoFilter.BTC,
-    val toCrypto: CryptoFilter = CryptoFilter.AIXBT,
+    val walletId: Long? = null,
+    val fromAssetId: String? = null,
+    val toAssetId: String? = null,
     val fromQtyText: String = "",
     val toQtyText: String = "",
     val feeQtyText: String = "",
+    val timestamp: Long? = null,
     val dateLabel: String = "Hoy",
     val notes: String = ""
 )
@@ -49,23 +59,27 @@ data class SwapDraft(
 fun SwapFormSheetContent(
     draft: SwapDraft,
     wallets: List<Wallet>,
+    assets: List<SwapAssetOption>,
     onDraftChange: (SwapDraft) -> Unit,
     onCancel: () -> Unit,
     onSave: () -> Unit
 ) {
     val fromQtyRaw = draft.fromQtyText.trim()
     val toQtyRaw = draft.toQtyText.trim()
+    val feeRaw = draft.feeQtyText.trim()
+    val assetIds = assets.mapTo(mutableSetOf()) { it.assetId }
 
     val canSave =
-        (draft.walletId != null) &&
-                fromQtyRaw.toDoubleOrNull() != null &&
-                toQtyRaw.toDoubleOrNull() != null &&
-                draft.fromCrypto != CryptoFilter.ALL &&
-                draft.toCrypto != CryptoFilter.ALL &&
-                draft.fromCrypto != draft.toCrypto
+        draft.walletId != null &&
+            draft.fromAssetId in assetIds &&
+            draft.toAssetId in assetIds &&
+            draft.fromAssetId != draft.toAssetId &&
+            fromQtyRaw.toDoubleOrNull()?.let { it > 0.0 } == true &&
+            toQtyRaw.toDoubleOrNull()?.let { it > 0.0 } == true &&
+            (feeRaw.isBlank() || feeRaw.toDoubleOrNull()?.let { it >= 0.0 } == true)
 
     var showDatePicker by remember { mutableStateOf(false) }
-    val datePickerState = rememberDatePickerState()
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = draft.timestamp)
 
     Column(
         modifier = Modifier
@@ -75,53 +89,48 @@ fun SwapFormSheetContent(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Nuevo swap", style = MaterialTheme.typography.titleLarge)
-
-        // Si todavía estás en modo "fake", ajusta el texto como gustes.
-        Text("Selecciona una cartera real (BD) y captura cantidades.", style = MaterialTheme.typography.bodySmall)
-
         HorizontalDivider()
 
         Text("Cartera", style = MaterialTheme.typography.labelLarge)
-
         if (wallets.isEmpty()) {
-            Text(
-                "No hay wallets disponibles. Crea una wallet primero.",
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Text("No hay wallets disponibles. Crea una wallet primero.")
         } else {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(wallets, key = { it.walletId }) { w ->
+                items(wallets, key = { it.walletId }) { wallet ->
                     FilterChip(
-                        selected = draft.walletId == w.walletId,
-                        onClick = { onDraftChange(draft.copy(walletId = w.walletId)) },
-                        label = { Text(w.name) }
+                        modifier = Modifier.testTag(MovementTags.swapWallet(wallet.walletId)),
+                        selected = draft.walletId == wallet.walletId,
+                        onClick = { onDraftChange(draft.copy(walletId = wallet.walletId)) },
+                        label = { Text(wallet.name) }
                     )
                 }
             }
         }
 
         HorizontalDivider()
-
-        Text("Activos", style = MaterialTheme.typography.labelLarge)
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Vendes", style = MaterialTheme.typography.labelMedium)
-                ChipRow(
-                    options = CryptoFilter.entries.filter { it != CryptoFilter.ALL },
-                    selected = draft.fromCrypto,
-                    labelOf = { it.label },
-                    onSelect = { onDraftChange(draft.copy(fromCrypto = it)) }
-                )
-            }
-            Column(Modifier.weight(1f)) {
-                Text("Compras", style = MaterialTheme.typography.labelMedium)
-                ChipRow(
-                    options = CryptoFilter.entries.filter { it != CryptoFilter.ALL },
-                    selected = draft.toCrypto,
-                    labelOf = { it.label },
-                    onSelect = { onDraftChange(draft.copy(toCrypto = it)) }
-                )
+        Text("Activos activos del catálogo", style = MaterialTheme.typography.labelLarge)
+        if (assets.size < 2) {
+            Text("Se requieren al menos dos cryptos activas en el catálogo para registrar un swap.")
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Vendes", style = MaterialTheme.typography.labelMedium)
+                    AssetChipRow(
+                        options = assets,
+                        selectedAssetId = draft.fromAssetId,
+                        onSelect = { onDraftChange(draft.copy(fromAssetId = it)) },
+                        tagForAsset = MovementTags::swapFromAsset
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("Compras", style = MaterialTheme.typography.labelMedium)
+                    AssetChipRow(
+                        options = assets,
+                        selectedAssetId = draft.toAssetId,
+                        onSelect = { onDraftChange(draft.copy(toAssetId = it)) },
+                        tagForAsset = MovementTags::swapToAsset
+                    )
+                }
             }
         }
 
@@ -129,57 +138,43 @@ fun SwapFormSheetContent(
             value = draft.fromQtyText,
             onValueChange = { onDraftChange(draft.copy(fromQtyText = it)) },
             label = { Text("Cantidad vendida") },
-            modifier = Modifier.fillMaxWidth(),
-            keyboardOptions =  KeyboardOptions(keyboardType = KeyboardType.Number)
+            modifier = Modifier.fillMaxWidth().testTag(MovementTags.SwapFromQuantity),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
-
         OutlinedTextField(
             value = draft.toQtyText,
             onValueChange = { onDraftChange(draft.copy(toQtyText = it)) },
             label = { Text("Cantidad comprada") },
-            modifier = Modifier.fillMaxWidth(),
-            keyboardOptions =  KeyboardOptions(keyboardType = KeyboardType.Number)
+            modifier = Modifier.fillMaxWidth().testTag(MovementTags.SwapToQuantity),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
-
         OutlinedTextField(
             value = draft.feeQtyText,
             onValueChange = { onDraftChange(draft.copy(feeQtyText = it)) },
             label = { Text("Fee (opcional)") },
-            modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)        )
+            modifier = Modifier.fillMaxWidth().testTag(MovementTags.SwapFee),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        )
 
         HorizontalDivider()
-
         Text("Fecha", style = MaterialTheme.typography.labelLarge)
-
-        OutlinedButton(
-            onClick = { showDatePicker = true },
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
             Text(draft.dateLabel)
         }
-
         OutlinedTextField(
             value = draft.notes,
             onValueChange = { onDraftChange(draft.copy(notes = it)) },
             label = { Text("Notas (opcional)") },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().testTag(MovementTags.SwapNotes)
         )
 
         Spacer(Modifier.height(8.dp))
-
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(
-                onClick = onCancel,
-                modifier = Modifier.weight(1f)
-            ) { Text("Cancelar") }
-
+            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Cancelar") }
             Button(
                 onClick = onSave,
                 enabled = canSave,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(MovementTags.SwapFormSave)
+                modifier = Modifier.weight(1f).testTag(MovementTags.SwapFormSave)
             ) { Text("Guardar") }
         }
     }
@@ -190,17 +185,19 @@ fun SwapFormSheetContent(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        // Mantengo simple: solo marca "Elegida" sin convertir millis -> fecha,
-                        // para no inventar formato si ya tienes utilidades en otro archivo.
-                        // Si quieres, lo refinamos con tu formatter existente.
-                        onDraftChange(draft.copy(dateLabel = "Elegida"))
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            onDraftChange(
+                                draft.copy(
+                                    timestamp = millis,
+                                    dateLabel = formatSwapDate(millis)
+                                )
+                            )
+                        }
                         showDatePicker = false
                     }
                 ) { Text("OK") }
             },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancelar") }
-            }
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancelar") } }
         ) {
             DatePicker(state = datePickerState)
         }
@@ -208,19 +205,25 @@ fun SwapFormSheetContent(
 }
 
 @Composable
-private fun <T> ChipRow(
-    options: List<T>,
-    selected: T,
-    labelOf: (T) -> String,
-    onSelect: (T) -> Unit
+private fun AssetChipRow(
+    options: List<SwapAssetOption>,
+    selectedAssetId: String?,
+    onSelect: (String) -> Unit,
+    tagForAsset: (String) -> String
 ) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(options) { opt ->
+        items(options, key = { it.assetId }) { option ->
             FilterChip(
-                selected = opt == selected,
-                onClick = { onSelect(opt) },
-                label = { Text(labelOf(opt)) }
+                modifier = Modifier.testTag(tagForAsset(option.assetId)),
+                selected = option.assetId == selectedAssetId,
+                onClick = { onSelect(option.assetId) },
+                label = { Text(option.label) }
             )
         }
     }
+}
+
+private fun formatSwapDate(timestamp: Long): String {
+    val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd").withLocale(Locale.getDefault())
+    return Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate().format(formatter)
 }

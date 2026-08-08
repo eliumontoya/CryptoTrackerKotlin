@@ -14,6 +14,7 @@ import info.eliumontoyasadec.cryptotracker.room.repositories.FiatRepositoryRoom
 import info.eliumontoyasadec.cryptotracker.room.repositories.HoldingRepositoryRoom
 import info.eliumontoyasadec.cryptotracker.room.repositories.MovementRepositoryRoom
 import info.eliumontoyasadec.cryptotracker.room.repositories.PortfolioRepositoryRoom
+import info.eliumontoyasadec.cryptotracker.room.repositories.PortfolioSummaryRepositoryRoom
 import info.eliumontoyasadec.cryptotracker.room.repositories.TransactionRunnerRoom
 import info.eliumontoyasadec.cryptotracker.room.repositories.WalletRepositoryRoom
 import info.eliumontoyasadec.cryptotracker.ui.shell.AppDeps
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
                     catalogSeeder = CatalogSeeder(db),
                     databaseWiper = DatabaseWiper(db),
                     portfolioRepository = PortfolioRepositoryRoom(db.portfolioDao()),
+                    portfolioSummaryRepository = PortfolioSummaryRepositoryRoom(db.portfolioSummaryDao()),
                     walletRepository = WalletRepositoryRoom(db.walletDao()),
                     cryptoRepository = CryptoRepositoryRoom(db.cryptoDao()),
                     fiatRepository = FiatRepositoryRoom(db.fiatDao()),

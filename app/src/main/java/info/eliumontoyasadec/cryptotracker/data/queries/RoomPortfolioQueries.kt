@@ -18,9 +18,9 @@ class RoomPortfolioQueries(
                     portfolioId = r.portfolioId,
                     cryptoSymbol = r.assetId,          // mantenemos símbolo para UI
                     quantity = r.quantity,
-                    costUsd = r.costUsd,               // Camino 1: 0.0 desde SQL
-                    realizedSalesUsd = r.realizedUsd,  // Camino 1: 0.0 desde SQL
-                    realizedPnlUsd = r.pnlUsd,         // Camino 1: 0.0 desde SQL
+                    costUsd = r.costUsd,
+                    realizedSalesUsd = r.realizedUsd,
+                    realizedPnlUsd = r.pnlUsd,
                     currentPriceUsd = null             // aún no hay prices (Camino 2)
                 )
             }
@@ -31,9 +31,11 @@ class RoomPortfolioQueries(
         return dao.portfolioSummary(portfolioId).map { r ->
             PortfolioSummaryView(
                 portfolioId = r.portfolioId,
-                investedUsd = r.investedUsd,          // Camino 1: 0.0 desde SQL
-                realizedSalesUsd = r.realizedUsd,     // Camino 1: 0.0 desde SQL
-                realizedPnlUsd = 0.0,                 // Camino 1: aún no hay ledger
+                investedUsd = r.investedUsd,
+                realizedSalesUsd = r.realizedUsd,
+                // The summary DAO returns portfolio-wide realized P&L through the
+                // by-crypto query; this aggregate does not yet project it.
+                realizedPnlUsd = 0.0,
                 currentValueUsd = null,               // aún no hay prices
                 totalPnlUsd = null,                   // se habilita con prices/ledger
                 totalPnlPct = null,                   // se habilita con prices/ledger

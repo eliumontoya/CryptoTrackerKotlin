@@ -69,9 +69,6 @@ class MovementRepositoryRoomTest {
     fun movement_insert_find_update_delete_works_with_explicit_id() = runTest {
         val now = 1700000000000L
 
-        // IMPORTANTÍSIMO:
-        // Con tu implementación actual, si id=0 Room puede generar uno,
-        // pero tu repo NO lo recupera. Así que aquí usamos un id explícito.
         val fixedId = 1001L
 
         val insertedId = movementRepo.insert(
@@ -133,6 +130,65 @@ class MovementRepositoryRoomTest {
         val afterDelete = movementRepo.findById(fixedId)
         assertNull(afterDelete)
     }
+
+    @Test
+    fun insert_assigns_distinct_generated_ids_to_independent_new_movements() = runTest {
+        val firstId = movementRepo.insert(newMovement(timestamp = 1700000000000L, notes = "first"))
+        val secondId = movementRepo.insert(newMovement(timestamp = 1700000000001L, notes = "second"))
+
+        assertTrue(firstId > 0L)
+        assertTrue(secondId > 0L)
+        assertNotEquals(firstId, secondId)
+        assertEquals("first", movementRepo.findById(firstId)?.notes)
+        assertEquals("second", movementRepo.findById(secondId)?.notes)
+        assertEquals(2, db.movementDao().countAll())
+    }
+
+    @Test
+    fun insert_persists_both_rows_of_a_grouped_movement_pair() = runTest {
+        val groupId = 42L
+        val outgoingId = movementRepo.insert(
+            newMovement(
+                timestamp = 1700000000000L,
+                notes = "outgoing",
+                type = MovementType.SELL,
+                groupId = groupId
+            )
+        )
+        val incomingId = movementRepo.insert(
+            newMovement(
+                timestamp = 1700000000001L,
+                notes = "incoming",
+                type = MovementType.BUY,
+                groupId = groupId
+            )
+        )
+
+        val groupedRows = movementRepo.list(portfolioId, walletId, assetId)
+            .filter { it.groupId == groupId }
+
+        assertNotEquals(outgoingId, incomingId)
+        assertEquals(2, groupedRows.size)
+        assertEquals(setOf(outgoingId, incomingId), groupedRows.map { it.id }.toSet())
+    }
+
+    private fun newMovement(
+        timestamp: Long,
+        notes: String,
+        type: MovementType = MovementType.BUY,
+        groupId: Long? = null
+    ) = Movement(
+        portfolioId = portfolioId,
+        walletId = walletId,
+        assetId = assetId,
+        type = type,
+        quantity = 1.0,
+        price = 40_000.0,
+        feeQuantity = 0.0,
+        timestamp = timestamp,
+        notes = notes,
+        groupId = groupId
+    )
 }
 
 /*

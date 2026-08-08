@@ -26,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +59,7 @@ data class MovementRow(
 
 data class MovementsUiState(
     val wallets: List<Wallet> = emptyList(),
+    val swapAssets: List<SwapAssetOption> = emptyList(),
     val selectedWalletId: Long? = null, // null = Todas
     val selectedCrypto: CryptoFilter = CryptoFilter.ALL,
     val rows: List<MovementRow> = emptyList(),
@@ -72,7 +72,8 @@ data class MovementsUiState(
 
 data class MovementFormState(
     val mode: MovementFormMode,
-    val draft: MovementDraft
+    val draft: MovementDraft,
+    val isBetweenWalletTransfer: Boolean = false
 )
 
 data class SwapFormState(
@@ -95,13 +96,9 @@ fun MovementsScreen(
     onMovementSave: () -> Unit,
     onSwapDraftChange: (SwapDraft) -> Unit,
     onSwapSave: () -> Unit,
-    onClearError: () -> Unit
+    onClearError: () -> Unit,
+    allowRowActions: Boolean = true
 ) {
-    // Si quieres mostrar error sin crashear:
-    LaunchedEffect(state.error) {
-        if (state.error != null) onClearError()
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -244,6 +241,7 @@ fun MovementsScreen(
                         items(shownRows, key = { it.id }) { row ->
                             MovementRowCard(
                                 row = row,
+                                allowActions = allowRowActions,
                                 onEdit = { onEdit(row) },
                                 onDelete = { onRequestDelete(row) }
                             )
@@ -259,10 +257,31 @@ fun MovementsScreen(
     if (pendingId != null) {
         AlertDialog(
             onDismissRequest = onCancelDelete,
-            confirmButton = { TextButton(onClick = { onConfirmDelete(pendingId) }) { Text("Borrar") } },
-            dismissButton = { TextButton(onClick = onCancelDelete) { Text("Cancelar") } },
+            confirmButton = {
+                TextButton(
+                    onClick = { onConfirmDelete(pendingId) },
+                    modifier = Modifier.testTag(MovementTags.DeleteConfirm)
+                ) { Text("Borrar") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onCancelDelete,
+                    modifier = Modifier.testTag(MovementTags.DeleteCancel)
+                ) { Text("Cancelar") }
+            },
             title = { Text("Borrar movimiento") },
-            text = { Text("¿Seguro que deseas borrar este movimiento?") }
+            text = { Text("¿Seguro que deseas borrar este movimiento?") },
+            modifier = Modifier.testTag(MovementTags.DeleteDialog)
+        )
+    }
+
+    state.error?.let { error ->
+        AlertDialog(
+            onDismissRequest = onClearError,
+            confirmButton = { TextButton(onClick = onClearError) { Text("Aceptar") } },
+            title = { Text("No se pudo guardar el movimiento") },
+            text = { Text(error) },
+            modifier = Modifier.testTag(MovementTags.ErrorDialog)
         )
     }
 
@@ -286,17 +305,10 @@ fun MovementsScreen(
             MovementFormSheetContent(
                 state = mv.state,
                 mv = mv,
-                wallets = state.wallets // ✅ dinámico BD
+                wallets = state.wallets,
+                isBetweenWalletTransfer = form.isBetweenWalletTransfer
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = onMovementSave,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .testTag(MovementTags.FormSave)
-            ) { Text("Guardar") }
-            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -308,6 +320,7 @@ fun MovementsScreen(
             SwapFormSheetContent(
                 draft = form.draft,
                 wallets = state.wallets,
+                assets = state.swapAssets,
                 onDraftChange = onSwapDraftChange,
                 onCancel = onDismissForms,
                 onSave = onSwapSave
@@ -321,13 +334,14 @@ fun MovementsScreen(
 @Composable
 private fun MovementRowCard(
     row: MovementRow,
+    allowActions: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag(MovementTags.swapRow(row.id))
+            .testTag(MovementTags.row(row.id))
 
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -335,9 +349,17 @@ private fun MovementRowCard(
             Text("${row.walletName} · ${row.crypto.label} · ${row.dateLabel}", style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
             Text(row.details, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onEdit) { Text("Editar") }
-                TextButton(onClick = onDelete) { Text("Borrar") }
+            if (allowActions) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = onEdit,
+                        modifier = Modifier.testTag(MovementTags.rowEdit(row.id))
+                    ) { Text("Editar") }
+                    TextButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag(MovementTags.rowDelete(row.id))
+                    ) { Text("Borrar") }
+                }
             }
         }
     }

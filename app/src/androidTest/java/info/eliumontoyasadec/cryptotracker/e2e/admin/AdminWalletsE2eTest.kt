@@ -85,6 +85,7 @@ class AdminWalletsE2eTest {
             catalogSeeder = CatalogSeeder(db),
             databaseWiper = DatabaseWiper(db),
             portfolioRepository = portfolioRepo,
+            portfolioSummaryRepository = info.eliumontoyasadec.cryptotracker.room.repositories.PortfolioSummaryRepositoryRoom(db.portfolioSummaryDao()),
             walletRepository = walletRepo,
             cryptoRepository = NoOpCryptoRepository(),
             fiatRepository = NoOpFiatRepository(),

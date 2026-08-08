@@ -18,9 +18,13 @@ import info.eliumontoyasadec.cryptotracker.domain.repositories.MovementRepositor
 import info.eliumontoyasadec.cryptotracker.domain.repositories.PortfolioRepository
 import info.eliumontoyasadec.cryptotracker.domain.repositories.TransactionRunner
 import info.eliumontoyasadec.cryptotracker.domain.repositories.WalletRepository
+import info.eliumontoyasadec.cryptotracker.room.repositories.PortfolioSummaryRepositoryRoom
 import info.eliumontoyasadec.cryptotracker.ui.screens.movements.CryptoFilter
 import info.eliumontoyasadec.cryptotracker.ui.screens.movements.MovementMode
 import info.eliumontoyasadec.cryptotracker.ui.screens.movements.MovementsViewModelFactory
+import info.eliumontoyasadec.cryptotracker.ui.screens.WalletBreakdownViewModel
+import info.eliumontoyasadec.cryptotracker.ui.screens.CryptoDetailViewModel
+import info.eliumontoyasadec.cryptotracker.ui.screens.WalletDetailViewModel
 
 
 data class AppDeps(
@@ -28,6 +32,7 @@ data class AppDeps(
     val catalogSeeder: CatalogSeeder,
     val databaseWiper: DatabaseWiper,
     val portfolioRepository: PortfolioRepository,
+    val portfolioSummaryRepository: PortfolioSummaryRepositoryRoom,
     val walletRepository: WalletRepository,
     val cryptoRepository: CryptoRepository,
     val fiatRepository: FiatRepository,
@@ -39,6 +44,47 @@ data class AppDeps(
 
 
 ) {
+    fun cryptoDetailViewModelFactory(assetId: String): ViewModelProvider.Factory =
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                require(modelClass.isAssignableFrom(CryptoDetailViewModel::class.java))
+                return CryptoDetailViewModel(
+                    assetId = assetId,
+                    portfolios = portfolioRepository,
+                    queries = portfolioQueries,
+                    summaries = portfolioSummaryRepository,
+                    movements = movementRepository
+                ) as T
+            }
+        }
+
+    fun walletBreakdownViewModelFactory(): ViewModelProvider.Factory =
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                require(modelClass.isAssignableFrom(WalletBreakdownViewModel::class.java))
+                return WalletBreakdownViewModel(
+                    portfolios = portfolioRepository,
+                    summaries = portfolioSummaryRepository
+                ) as T
+            }
+        }
+
+    fun walletDetailViewModelFactory(walletId: Long): ViewModelProvider.Factory =
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                require(modelClass.isAssignableFrom(WalletDetailViewModel::class.java))
+                return WalletDetailViewModel(
+                    walletId = walletId,
+                    portfolios = portfolioRepository,
+                    summaries = portfolioSummaryRepository,
+                    movements = movementRepository
+                ) as T
+            }
+        }
+
     /**
      * Wiring manual para MovementsViewModel (productivo).
      * En tests/E2E puedes seguir creando el VM sin pasar este factory.

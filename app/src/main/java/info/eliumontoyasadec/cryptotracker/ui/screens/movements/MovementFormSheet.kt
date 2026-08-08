@@ -34,6 +34,7 @@ enum class MovementFormMode { CREATE, EDIT }
 data class MovementDraft(
     val id: String? = null,
     val walletId: Long? = null,
+    val destinationWalletId: Long? = null,
     val crypto: CryptoFilter = CryptoFilter.BTC,
     val type: MovementTypeUi = MovementTypeUi.BUY,
     val quantityText: String = "",
@@ -57,7 +58,8 @@ enum class MovementTypeUi(val label: String) {
 fun MovementFormSheetContent(
     state: MovementFormUiState,
     mv: MovementFormModelView,
-    wallets: List<Wallet>
+    wallets: List<Wallet>,
+    isBetweenWalletTransfer: Boolean = false
 ) {
     val draft = state.draft
 
@@ -76,21 +78,35 @@ fun MovementFormSheetContent(
             text = if (state.mode == MovementFormMode.CREATE) "Nuevo movimiento" else "Editar movimiento",
             style = MaterialTheme.typography.titleLarge
         )
-        Text(
-            "(sin wiring) Este formulario actualiza estado fake.",
-            style = MaterialTheme.typography.bodySmall
-        )
-
         HorizontalDivider()
 
-        Text("Cartera", style = MaterialTheme.typography.labelLarge)
+        Text(if (isBetweenWalletTransfer) "Origen" else "Cartera", style = MaterialTheme.typography.labelLarge)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(wallets, key = { it.walletId }) { w ->
                 FilterChip(
+                    modifier = if (isBetweenWalletTransfer) {
+                        Modifier.testTag(MovementTags.transferSourceWallet(w.walletId))
+                    } else {
+                        Modifier.testTag(MovementTags.formWallet(w.walletId))
+                    },
                     selected = draft.walletId == w.walletId,
                     onClick = { mv.onWalletSelect(w.walletId) },
                     label = { Text(w.name) }
                 )
+            }
+        }
+
+        if (isBetweenWalletTransfer) {
+            Text("Destino", style = MaterialTheme.typography.labelLarge)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(wallets.filter { it.walletId != draft.walletId }, key = { it.walletId }) { w ->
+                    FilterChip(
+                        modifier = Modifier.testTag(MovementTags.transferDestinationWallet(w.walletId)),
+                        selected = draft.destinationWalletId == w.walletId,
+                        onClick = { mv.onDestinationWalletSelect(w.walletId) },
+                        label = { Text(w.name) }
+                    )
+                }
             }
         }
 
@@ -99,18 +115,21 @@ fun MovementFormSheetContent(
             options = CryptoFilter.entries.filter { it != CryptoFilter.ALL },
             selected = draft.crypto,
             labelOf = { it.label },
-            onSelect = { mv.onCryptoSelect(it) }
+            onSelect = { mv.onCryptoSelect(it) },
+            chipTagOf = { MovementTags.formCrypto(it) }
         )
 
-        Text("Tipo", style = MaterialTheme.typography.labelLarge)
-        ChipRow(
-            options = MovementTypeUi.entries,
-            selected = draft.type,
-            labelOf = { it.label },
-            onSelect = { mv.onTypeSelect(it) },
-            modifier = Modifier.testTag(MovementTags.FormTypeChips),
-            chipTagOf = { MovementTags.formTypeChip(it.name) }
-        )
+        if (!isBetweenWalletTransfer) {
+            Text("Tipo", style = MaterialTheme.typography.labelLarge)
+            ChipRow(
+                options = MovementTypeUi.entries,
+                selected = draft.type,
+                labelOf = { it.label },
+                onSelect = { mv.onTypeSelect(it) },
+                modifier = Modifier.testTag(MovementTags.FormTypeChips),
+                chipTagOf = { MovementTags.formTypeChip(it.name) }
+            )
+        }
 
         OutlinedTextField(
             value = draft.quantityText,

@@ -32,13 +32,26 @@ object MovementTags {
 
     const val FormTypeChips = "movements:form:type_chips"
     fun formTypeChip(typeName: String) = "movements:form:type:$typeName"
+    fun formWallet(walletId: Long) = "movements:form:wallet:$walletId"
+    fun formCrypto(crypto: CryptoFilter) = "movements:form:crypto:${crypto.name}"
 
     const val FormQuantity = "movements:form:quantity"
     const val FormPrice = "movements:form:price"
     const val FormFee = "movements:form:fee"
     const val FormNotes = "movements:form:notes"
     const val FormPickDate = "movements:form:pick_date"
+    fun transferSourceWallet(walletId: Long) = "movements:transfer:source_wallet:$walletId"
+    fun transferDestinationWallet(walletId: Long) = "movements:transfer:destination_wallet:$walletId"
+    const val ErrorDialog = "movements:error_dialog"
 
     const val FormCancel = "movements:form:cancel"
     const val FormSave = "movements:form:save"
+
+    fun swapWallet(walletId: Long) = "swap:form:wallet:$walletId"
+    fun swapFromAsset(assetId: String) = "swap:form:from_asset:$assetId"
+    fun swapToAsset(assetId: String) = "swap:form:to_asset:$assetId"
+    const val SwapFromQuantity = "swap:form:from_quantity"
+    const val SwapToQuantity = "swap:form:to_quantity"
+    const val SwapFee = "swap:form:fee"
+    const val SwapNotes = "swap:form:notes"
 }

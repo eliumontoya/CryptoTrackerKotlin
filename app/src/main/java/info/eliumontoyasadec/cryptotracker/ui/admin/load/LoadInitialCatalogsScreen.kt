@@ -115,18 +115,6 @@ fun LoadInitialCatalogsScreen(
                     }
                 )
 
-                HorizontalDivider()
-
-                CatalogToggleRow(
-                    title = "Sync Manual",
-                    subtitle = "Aplica configuración base (placeholder listo para crecer)",
-                    checked = state.syncManual,
-                    enabled = false, // lo mantengo igual que tu implementación actual
-                    onCheckedChange = {
-                        vm.dispatch(LoadInitialCatalogsAction.ToggleSyncManual(it))
-                        state = vm.state
-                    }
-                )
             }
         }
 

@@ -5,6 +5,8 @@ data class PortfolioWalletTotalRow(
     val walletId: Long,
     val walletName: String,
     val totalDistinctCryptos: Int,
+    val investedUsd: Double,
+    val realizedPnlUsd: Double,
     val lastUpdatedAt: Long?
 )
 
@@ -14,6 +16,10 @@ data class WalletHoldingRow(
     val assetId: String,
     val cryptoName: String?,
     val quantity: Double,
+    /** Remaining cost basis allocated to this asset in this wallet. */
+    val costUsd: Double,
+    /** Realized P&L accumulated by this asset in this wallet. */
+    val realizedPnlUsd: Double,
     val updatedAt: Long
 )
 

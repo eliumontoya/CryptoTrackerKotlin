@@ -34,8 +34,13 @@ sealed class AppDestination(
         Icons.Filled.Download
     )
     data object AdminDeleteData : AppDestination("admin/delete_data", "Eliminar Datos", Icons.Filled.Delete)
-    data object CryptoDetail : AppDestination("crypto_detail/{symbol}", "Detalle Crypto", Icons.Filled.Info)
-    data object WalletDetail : AppDestination("wallet_detail/{wallet}", "Detalle Cartera", Icons.Filled.Info)
+    data object CryptoDetail : AppDestination("crypto_detail/{assetId}", "Detalle Crypto", Icons.Filled.Info) {
+        fun routeFor(assetId: String): String = "crypto_detail/${assetId.trim().uppercase()}"
+    }
+    data object WalletDetail : AppDestination("wallet_detail/{walletId}", "Detalle Cartera", Icons.Filled.Info) {
+        /** Wallet database ID, rather than its mutable display name. */
+        fun routeFor(walletId: Long): String = "wallet_detail/$walletId"
+    }
 }
 
 val mainMenu: List<AppDestination> = listOf(
@@ -59,4 +64,3 @@ val adminMenu: List<AppDestination> = listOf(
     AppDestination.AdminFiat,
     AppDestination.AdminPortfolio
 )
-

@@ -8,6 +8,8 @@ import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.EditMoveme
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.EditMovementUseCase
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.LoadMovementsCommand
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.LoadMovementsUseCase
+import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.MoveBetweenWalletsCommand
+import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.MoveBetweenWalletsUseCase
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.RegisterMovementCommand
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.RegisterMovementUseCase
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.SwapMovementCommand
@@ -36,6 +38,7 @@ class MovementsViewModel(
     private val editMovement: EditMovementUseCase? = null,
     private val deleteMovement: DeleteMovementUseCase? = null,
     private val swapMovement: SwapMovementUseCase? = null,
+    private val moveBetweenWallets: MoveBetweenWalletsUseCase? = null,
     private val portfolioRepo: PortfolioRepository,
     private val walletRepo: WalletRepository,
     private val assetIdResolver: (CryptoFilter) -> String? = { if (it == CryptoFilter.ALL) null else it.label }
@@ -64,6 +67,7 @@ class MovementsViewModel(
     val state: StateFlow<MovementsUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
+    private var transferSaveInFlight = false
 
     init {
         viewModelScope.launch { bootstrap() }
@@ -139,7 +143,8 @@ class MovementsViewModel(
                     draft = MovementDraft(
                         walletId = defaultWalletId,
                         type = defaultTypeForMode(mode)
-                    )
+                    ),
+                    isBetweenWalletTransfer = mode == MovementMode.BETWEEN
                 ),
                 swapForm = null
             )
@@ -147,6 +152,10 @@ class MovementsViewModel(
     }
 
     fun startEdit(row: MovementRow) {
+        if (mode == MovementMode.BETWEEN) {
+            _state.update { it.copy(error = "Los traspasos se registran como un par atómico y no se editan individualmente.") }
+            return
+        }
         val st = _state.value
         _state.value = st.copy(
             movementForm = MovementFormState(
@@ -169,6 +178,10 @@ class MovementsViewModel(
     }
 
     fun saveMovement() {
+        if (mode == MovementMode.BETWEEN) {
+            saveBetweenWallets()
+            return
+        }
         val st = _state.value
         val form = st.movementForm ?: return
         val draft = form.draft
@@ -191,6 +204,58 @@ class MovementsViewModel(
                 MovementFormMode.EDIT -> editIfPossible(nowId, draft)
             }
         }
+    }
+
+    private fun saveBetweenWallets() {
+        if (transferSaveInFlight) return
+
+        val form = _state.value.movementForm ?: return
+        val draft = form.draft
+        val fromWalletId = draft.walletId ?: return showTransferError("Selecciona una wallet de origen.")
+        val toWalletId = draft.destinationWalletId ?: return showTransferError("Selecciona una wallet de destino.")
+        if (fromWalletId == toWalletId) {
+            return showTransferError("Las wallets de origen y destino deben ser distintas.")
+        }
+        val quantity = draft.quantityText.toDoubleOrNull()
+            ?.takeIf { it > 0.0 }
+            ?: return showTransferError("Ingresa una cantidad válida.")
+        val assetId = assetIdResolver(draft.crypto)
+            ?: return showTransferError("Selecciona una crypto válida.")
+        val useCase = moveBetweenWallets
+            ?: return showTransferError("El traspaso entre wallets no está disponible.")
+
+        transferSaveInFlight = true
+        viewModelScope.launch {
+            try {
+                val sourceWallet = cachedWallets.firstOrNull { it.walletId == fromWalletId }
+                    ?: walletRepo.findById(fromWalletId)
+                    ?: throw MovementError.NotFound("La wallet de origen no existe.")
+
+                useCase.execute(
+                    MoveBetweenWalletsCommand(
+                        portfolioId = sourceWallet.portfolioId,
+                        fromWalletId = fromWalletId,
+                        toWalletId = toWalletId,
+                        assetId = assetId,
+                        quantity = quantity,
+                        timestamp = draft.timestampOrNow(),
+                        notes = draft.notes
+                    )
+                )
+                _state.update { it.copy(movementForm = null) }
+                load()
+            } catch (t: Throwable) {
+                _state.update {
+                    it.copy(error = t.message ?: "No se pudo registrar el traspaso entre wallets.")
+                }
+            } finally {
+                transferSaveInFlight = false
+            }
+        }
+    }
+
+    private fun showTransferError(message: String) {
+        _state.update { it.copy(error = message) }
     }
 
     private suspend fun registerIfPossible(tmpId: String, draft: MovementDraft) {
@@ -284,67 +349,30 @@ class MovementsViewModel(
 
     fun saveSwap() {
         val st = _state.value
-        val form = st.swapForm ?: return
-        val draft = form.draft
-
-         val wid = draft.id ?: run {
-            _state.update { it.copy(error = "Selecciona una wallet.") }
-            return
-        }
-        val wName = walletNameById[wid] ?: "Wallet $wid"
-
-        val id = draft.id ?: "swap-${System.currentTimeMillis()}"
-        val headline = "Swap en $wName"
-        val details =
-            "+ ${draft.toQtyText.ifBlank { "?" }} ${draft.toCrypto.label} · - ${draft.fromQtyText.ifBlank { "?" }} ${draft.fromCrypto.label}"
-
-        val row = MovementRow(
-            id = id.toString(),
-            dateLabel = draft.dateLabel,
-            walletId = wid,
-            walletName = wName,
-            crypto = draft.toCrypto,
-            headline = headline,
-            details = details
-        )
-
-        allRows = listOf(row) + allRows
-        val next = st.copy(rows = allRows, swapForm = null)
-        _state.value = next.copy(filteredRows = applyFilters(next))
-
-        val uc = swapMovement ?: return
-
+        val draft = st.swapForm?.draft ?: return
+        val walletId = draft.walletId ?: return showTransferError("Selecciona una wallet.")
+        val fromAssetId = draft.fromAssetId ?: return showTransferError("Selecciona el activo origen.")
+        val toAssetId = draft.toAssetId ?: return showTransferError("Selecciona el activo destino.")
+        val fromQuantity = draft.fromQtyText.toDoubleOrNull()?.takeIf { it > 0 } ?: return showTransferError("Ingresa una cantidad vendida válida.")
+        val toQuantity = draft.toQtyText.toDoubleOrNull()?.takeIf { it > 0 } ?: return showTransferError("Ingresa una cantidad comprada válida.")
+        val fee = draft.feeQtyText.ifBlank { "0" }.toDoubleOrNull()?.takeIf { it >= 0 } ?: return showTransferError("Ingresa un fee válido.")
+        val useCase = swapMovement ?: return showTransferError("El swap no está disponible.")
         viewModelScope.launch {
-            val wallet = cachedWallets.firstOrNull { it.walletId == wid } ?: walletRepo.findById(wid) ?: return@launch
-            val pid = wallet.portfolioId
-
-            val fromAssetId = assetIdResolver(draft.fromCrypto) ?: return@launch
-            val toAssetId = assetIdResolver(draft.toCrypto) ?: return@launch
-            val fromQty = draft.fromQtyText.toDoubleOrNull() ?: return@launch
-            val toQty = draft.toQtyText.toDoubleOrNull() ?: return@launch
-
             runCatching {
-                uc.execute(
-                    SwapMovementCommand(
-                        portfolioId = pid,
-                        walletId = wid,
-                        fromAssetId = fromAssetId,
-                        toAssetId = toAssetId,
-                        fromQuantity = fromQty,
-                        toQuantity = toQty,
-                        timestamp = System.currentTimeMillis(),
-                        notes = ""
-                    )
-                )
-            }.onFailure { t ->
-                _state.update { it.copy(error = t.message ?: "Error al guardar swap") }
-            }
-
-            load()
+                val wallet = cachedWallets.firstOrNull { it.walletId == walletId } ?: walletRepo.findById(walletId) ?: throw MovementError.NotFound("La wallet no existe.")
+                useCase.execute(SwapMovementCommand(wallet.portfolioId, walletId, fromAssetId, toAssetId, fromQuantity, toQuantity, fee, draft.timestamp ?: System.currentTimeMillis(), draft.notes))
+            }.onSuccess {
+                _state.update { it.copy(swapForm = null) }
+                load()
+            }.onFailure { error -> _state.update { it.copy(error = error.message ?: "Error al guardar swap") } }
         }
     }
 
     fun requestDelete(row: MovementRow) {
+        if (mode == MovementMode.BETWEEN) {
+            _state.update { it.copy(error = "Los traspasos se registran como un par atómico y no se borran individualmente.") }
+            return
+        }
         _state.value = _state.value.copy(pendingDeleteId = row.id)
     }
 
@@ -353,6 +381,10 @@ class MovementsViewModel(
     }
 
     fun confirmDelete(id: String) {
+        if (mode == MovementMode.BETWEEN) {
+            _state.update { it.copy(error = "Los traspasos se registran como un par atómico y no se borran individualmente.") }
+            return
+        }
         val st = _state.value
         allRows = allRows.filterNot { it.id == id }
         val next = st.copy(rows = allRows, pendingDeleteId = null)

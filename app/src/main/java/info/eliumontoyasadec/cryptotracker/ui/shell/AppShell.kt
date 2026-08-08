@@ -1,30 +1,18 @@
 package info.eliumontoyasadec.cryptotracker.ui.shell
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
@@ -33,10 +21,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -77,16 +63,6 @@ import info.eliumontoyasadec.cryptotracker.ui.screens.movements.MovementsViewMod
 import info.eliumontoyasadec.cryptotracker.ui.screens.movements.defaultMovementAssetId
 import kotlinx.coroutines.launch
 
-// UI-only filter state (visual feedback only; not wired to ViewModels yet)
-data class FilterUiState(
-    val wallet: String = "Todas", val crypto: String = "Todas"
-) {
-    val hasActive: Boolean get() = wallet != "Todas" || crypto != "Todas"
-    val label: String get() = "Filtros: $wallet · $crypto"
-
-    fun cleared(): FilterUiState = FilterUiState()
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppShell() {
@@ -94,28 +70,16 @@ fun AppShell() {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    var showSearchDialog by remember { mutableStateOf(false) }
-    var showFilterDialog by remember { mutableStateOf(false) }
-    //var showAddMovementDialog by remember { mutableStateOf(false) }
-    //  var addMovementDraft by remember { mutableStateOf(MovementDraft()) }
-    var showRefreshDialog by remember { mutableStateOf(false) }
-
     var showAddMenu by remember { mutableStateOf(false) }
-    // var showAddSwapSheet by remember { mutableStateOf(false) }
-    // var addSwapDraft by remember { mutableStateOf(SwapDraft()) }
-
-    // UI-only (fake) active filters for visual feedback in TopAppBar
-    var filters by remember { mutableStateOf(FilterUiState()) }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
-    // NOTE: `destination.route` is the pattern (e.g., "crypto_detail/{symbol}") so we must read args.
+    // NOTE: `destination.route` is the pattern (e.g., "crypto_detail/{assetId}") so we must read args.
     val isCryptoDetail = currentRoute == AppDestination.CryptoDetail.route
-    val cryptoSymbol = backStackEntry?.arguments?.getString("symbol")?.uppercase()
+    val cryptoSymbol = backStackEntry?.arguments?.getString("assetId")?.uppercase()
 
     val isWalletDetail = currentRoute == AppDestination.WalletDetail.route
-    val walletName = backStackEntry?.arguments?.getString("wallet")
 
     // ✅ Detail screens = show Back arrow
     // (No tocamos el NavHost; esto solo cambia el ícono del TopAppBar)
@@ -134,9 +98,7 @@ fun AppShell() {
 
     val isDetailScreen = currentRoute in detailRoutes
 
-    // ⚠️ OJO: tus acciones actuales están diseñadas para que SOLO CryptoDetail/WalletDetail
-    // muestren el menú de "Agregar" y "Refrescar".
-    // Por eso, isListScreen se mantiene como estaba (basado solo en crypto/wallet detail).
+    // Detail routes expose creation shortcuts; list routes do not advertise unsupported filters.
     val isListScreen = !(isCryptoDetail || isWalletDetail)
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -155,7 +117,7 @@ fun AppShell() {
                 Text(
                     text = when {
                         isCryptoDetail -> cryptoSymbol ?: "Crypto"
-                        isWalletDetail -> walletName ?: "Cartera"
+                        isWalletDetail -> "Cartera"
                         else -> routeToTitle(currentRoute)
                     }
                 )
@@ -175,50 +137,30 @@ fun AppShell() {
                     }
                 }
             }, actions = {
-                if (isListScreen) {
-                    if (filters.hasActive) {
-                        Text(
-                            text = filters.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(end = 8.dp)
-                        )
-                        IconButton(onClick = { filters = filters.cleared() }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Limpiar filtros")
-                        }
-                    }
-
-                    IconButton(onClick = { showSearchDialog = true }) {
-                        Icon(Icons.Filled.Search, contentDescription = "Buscar")
-                    }
-                    IconButton(onClick = { showFilterDialog = true }) {
-                        Icon(Icons.Filled.FilterList, contentDescription = "Filtros")
-                    }
-                } else {
+                if (!isListScreen) {
                     Box {
                         IconButton(onClick = { showAddMenu = true }) {
                             Icon(Icons.Filled.Add, contentDescription = "Agregar")
                         }
-                        DropdownMenuItem(
-                            text = { Text("Movimiento") },
-                            onClick = {
-                                showAddMenu = false
-                                navController.navigate(AppDestination.InMovements.route)
-                                scope.launch { snackbarHostState.showSnackbar("Abre 'Nuevo' dentro de Movimientos") }
-                            }
-                        )
-
-                        DropdownMenuItem(
-                            text = { Text("Swap") },
-                            onClick = {
-                                showAddMenu = false
-                                navController.navigate(AppDestination.Swaps.route)
-                                scope.launch { snackbarHostState.showSnackbar("Abre 'Nuevo' dentro de Swaps") }
-                            }
-                        )
-
-                    }
-                    IconButton(onClick = { showRefreshDialog = true }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refrescar")
+                        DropdownMenu(
+                            expanded = showAddMenu,
+                            onDismissRequest = { showAddMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Movimiento") },
+                                onClick = {
+                                    showAddMenu = false
+                                    navController.navigate(AppDestination.InMovements.route)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Swap") },
+                                onClick = {
+                                    showAddMenu = false
+                                    navController.navigate(AppDestination.Swaps.route)
+                                }
+                            )
+                        }
                     }
                 }
             })
@@ -240,8 +182,8 @@ fun AppShell() {
 
                     val state = vm.state.collectAsState().value
 
-                    PortfolioScreen(state = state, onRowClick = { symbol ->
-                        navController.navigate("crypto_detail/$symbol") {
+                    PortfolioScreen(state = state, onRowClick = { assetId ->
+                        navController.navigate(AppDestination.CryptoDetail.routeFor(assetId)) {
                             launchSingleTop = true
                         }
                     })
@@ -250,25 +192,27 @@ fun AppShell() {
                     PortfolioByCryptosScreen()
                 }
                 composable(AppDestination.WalletBreakdown.route) {
-                    val vm: WalletBreakdownViewModel = viewModel()
+                    val deps = LocalAppDeps.current
+                    val vm: WalletBreakdownViewModel = viewModel(
+                        factory = deps.walletBreakdownViewModelFactory()
+                    )
                     val state = vm.state.collectAsState().value
 
                     WalletBreakdownScreen(
                         state = state,
                         onToggleShowEmpty = vm::toggleShowEmpty,
                         onChangeSort = vm::changeSort,
-                        onWalletClick = { wallet ->
-                            navController.navigate("wallet_detail/$wallet") {
+                        onWalletClick = { walletId ->
+                            navController.navigate(AppDestination.WalletDetail.routeFor(walletId)) {
                                 launchSingleTop = true
                             }
                         },
-                        onAddMovement = vm::startAddMovement,
-                        onDismissForm = vm::dismissForm,
-                        onMovementDraftChange = vm::changeMovementDraft,
-                        onMovementSave = {
-                            vm.saveMovement()
-                            scope.launch { snackbarHostState.showSnackbar("Movimiento guardado") }
-                        })
+                        onAddMovement = {
+                            navController.navigate(AppDestination.InMovements.route) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
                 }
 
                 composable(AppDestination.InMovements.route) {
@@ -339,8 +283,7 @@ fun AppShell() {
                         onSwapSave = {
                             vm.saveSwap()
                             scope.launch { snackbarHostState.showSnackbar("Swap guardado") }
-                        },
-                        onClearError = vm::clearError
+                        }, onClearError = vm::clearError
                     )
                 }
                 composable(AppDestination.BetweenWallets.route) {
@@ -366,16 +309,14 @@ fun AppShell() {
                         },
                         onDismissForms = vm::dismissForms,
                         onMovementDraftChange = vm::changeMovementDraft,
-                        onMovementSave = {
-                            vm.saveMovement()
-                            scope.launch { snackbarHostState.showSnackbar("Movimiento guardado") }
-                        },
+                        onMovementSave = vm::saveMovement,
                         onSwapDraftChange = vm::changeSwapDraft,
                         onSwapSave = {
                             vm.saveSwap()
                             scope.launch { snackbarHostState.showSnackbar("Swap guardado") }
                         },
-                        onClearError = vm::clearError
+                        onClearError = vm::clearError,
+                        allowRowActions = false
                     )
                 }
                 composable(AppDestination.Swaps.route) {
@@ -420,10 +361,8 @@ fun AppShell() {
                     // Admin = Setup Inicial
                     SetupInitialScreen(
                         onDeleteAllData = { navController.navigate(AppDestination.AdminDeleteData.route) },
-                        onLoadInitialCatalogs = { navController.navigate(AppDestination.AdminSetupCatalogs.route) },
-                        onLoadInitialMovements = { scope.launch { snackbarHostState.showSnackbar("Carga movimientos (pendiente)") } },
-                        onBackupExport = { scope.launch { snackbarHostState.showSnackbar("Generar backup (pendiente)") } },
-                        onBackupImport = { scope.launch { snackbarHostState.showSnackbar("Cargar backup (pendiente)") } })
+                        onLoadInitialCatalogs = { navController.navigate(AppDestination.AdminSetupCatalogs.route) }
+                    )
                 }
                 composable(AppDestination.AdminDeleteData.route) {
                     DeleteDataScreen(onClose = { navController.popBackStack() })
@@ -450,11 +389,12 @@ fun AppShell() {
 
                 composable(
                     route = AppDestination.CryptoDetail.route,
-                    arguments = listOf(navArgument("symbol") { type = NavType.StringType })
+                    arguments = listOf(navArgument("assetId") { type = NavType.StringType })
                 ) { entry ->
-                    val symbol = entry.arguments?.getString("symbol").orEmpty()
+                    val assetId = entry.arguments?.getString("assetId").orEmpty()
+                    val deps = LocalAppDeps.current
                     val vm: CryptoDetailViewModel = viewModel(
-                        factory = CryptoDetailViewModel.Factory(symbol)
+                        factory = deps.cryptoDetailViewModelFactory(assetId)
                     )
                     val state = vm.state.collectAsState().value
 
@@ -462,11 +402,12 @@ fun AppShell() {
                 }
                 composable(
                     route = AppDestination.WalletDetail.route,
-                    arguments = listOf(navArgument("wallet") { type = NavType.StringType })
+                    arguments = listOf(navArgument("walletId") { type = NavType.LongType })
                 ) { entry ->
-                    val wallet = entry.arguments?.getString("wallet").orEmpty()
+                    val walletId = entry.arguments?.getLong("walletId") ?: -1L
+                    val deps = LocalAppDeps.current
                     val vm: WalletDetailViewModel = viewModel(
-                        factory = WalletDetailViewModel.Factory(wallet)
+                        factory = deps.walletDetailViewModelFactory(walletId)
                     )
                     val state = vm.state.collectAsState().value
 
@@ -479,78 +420,6 @@ fun AppShell() {
         }
     }
 
-    if (showSearchDialog) {
-        AlertDialog(
-            onDismissRequest = { showSearchDialog = false },
-            confirmButton = {
-                TextButton(onClick = { showSearchDialog = false }) { Text("Cerrar") }
-            },
-            title = { Text("Buscar") },
-            text = { Text("Búsqueda (fake). Próximo paso: campo de texto + filtrado en UI.") })
-    }
-
-    if (showFilterDialog) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        var selectedWallet by remember { mutableStateOf(filters.wallet) }
-        var selectedCrypto by remember { mutableStateOf(filters.crypto) }
-
-        ModalBottomSheet(
-            onDismissRequest = { showFilterDialog = false }, sheetState = sheetState
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("Filtros", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "(fake) Próximo paso: conectar esto al estado del ViewModel.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-
-                Text("Cartera", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Todas", "Metamask", "ByBit", "Phantom").forEach { label ->
-                        FilterChip(
-                            selected = selectedWallet == label,
-                            onClick = { selectedWallet = label },
-                            label = { Text(label) })
-                    }
-                }
-
-                Text("Crypto", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Todas", "BTC", "ETH", "SOL", "ALGO", "AIXBT").forEach { label ->
-                        FilterChip(
-                            selected = selectedCrypto == label,
-                            onClick = { selectedCrypto = label },
-                            label = { Text(label) })
-                    }
-                }
-
-                Text("Rango de fechas", style = MaterialTheme.typography.labelLarge)
-                Text(
-                    "Desde: (pendiente)   Hasta: (pendiente)",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-
-                Spacer(Modifier.height(4.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = { showFilterDialog = false }) { Text("Cancelar") }
-                    TextButton(onClick = {
-                        filters = FilterUiState(wallet = selectedWallet, crypto = selectedCrypto)
-                        showFilterDialog = false
-                    }) { Text("Aplicar") }
-                }
-
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-    }
 }
 
 @Composable

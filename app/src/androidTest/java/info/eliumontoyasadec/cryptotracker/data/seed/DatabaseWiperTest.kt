@@ -247,7 +247,7 @@ class DatabaseWiperTest {
                 groupId = null
             )
         )
-        movements.forEach { db.movementDao().upsert(it) }
+        movements.forEach { db.movementDao().insert(it) }
 
         // Holdings
         val holdings = listOf(

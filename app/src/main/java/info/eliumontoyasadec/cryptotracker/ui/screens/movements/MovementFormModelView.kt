@@ -47,7 +47,16 @@ class MovementFormModelView(
     }
 
     fun onWalletSelect(walletId: Long?) {
-        onDraftChange(state.draft.copy(walletId = walletId))
+        onDraftChange(
+            state.draft.copy(
+                walletId = walletId,
+                destinationWalletId = state.draft.destinationWalletId.takeUnless { it == walletId }
+            )
+        )
+    }
+
+    fun onDestinationWalletSelect(walletId: Long?) {
+        onDraftChange(state.draft.copy(destinationWalletId = walletId))
     }
 
     fun onCryptoSelect(crypto: CryptoFilter) {

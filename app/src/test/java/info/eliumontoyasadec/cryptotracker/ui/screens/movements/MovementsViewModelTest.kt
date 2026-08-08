@@ -8,6 +8,9 @@ import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.EditMoveme
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.EditMovementUseCase
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.LoadMovementsResult
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.LoadMovementsUseCase
+import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.MoveBetweenWalletsCommand
+import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.MoveBetweenWalletsResult
+import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.MoveBetweenWalletsUseCase
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.RegisterMovementCommand
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.RegisterMovementResult
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.RegisterMovementUseCase
@@ -15,6 +18,7 @@ import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.SwapMoveme
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.SwapMovementResult
 import info.eliumontoyasadec.cryptotracker.domain.interactor.movement.SwapMovementUseCase
 import info.eliumontoyasadec.cryptotracker.domain.model.Movement
+import info.eliumontoyasadec.cryptotracker.domain.model.MovementError
 import info.eliumontoyasadec.cryptotracker.domain.model.MovementType
 import info.eliumontoyasadec.cryptotracker.domain.model.Portfolio
 import info.eliumontoyasadec.cryptotracker.domain.model.Wallet
@@ -47,6 +51,7 @@ class MovementsViewModelTest {
     private val editMovement: EditMovementUseCase = mockk()
     private val deleteMovement: DeleteMovementUseCase = mockk()
     private val swapMovement: SwapMovementUseCase = mockk()
+    private val moveBetweenWallets: MoveBetweenWalletsUseCase = mockk()
     private val loadMovements: LoadMovementsUseCase = mockk()
 
     private lateinit var vm: MovementsViewModel
@@ -61,6 +66,7 @@ class MovementsViewModelTest {
         edit: EditMovementUseCase? = editMovement,
         delete: DeleteMovementUseCase? = deleteMovement,
         swap: SwapMovementUseCase? = swapMovement,
+        moveBetween: MoveBetweenWalletsUseCase? = moveBetweenWallets,
         portfolioId: Long = 777L
     ): MovementsViewModel {
         val portfolioRepo: PortfolioRepository = mockk()
@@ -91,6 +97,7 @@ class MovementsViewModelTest {
             editMovement = edit,
             deleteMovement = delete,
             swapMovement = swap,
+            moveBetweenWallets = moveBetween,
             portfolioRepo = portfolioRepo,
             walletRepo = walletRepo,
             assetIdResolver = { cf -> if (cf == CryptoFilter.ALL) null else cf.label }
@@ -344,6 +351,66 @@ class MovementsViewModelTest {
     // -------------------------
 
     @Test
+    fun `saveMovement BETWEEN creates the linked pair through the atomic use case`() = runTest {
+        vm = newVm(mode = MovementMode.BETWEEN, portfolioId = 777L)
+        advanceUntilIdle()
+        vm.startCreate()
+        vm.changeMovementDraft(
+            vm.state.value.requireMovementForm().draft.copy(
+                walletId = 10L,
+                destinationWalletId = 20L,
+                crypto = CryptoFilter.BTC,
+                quantityText = "0.5",
+                notes = "rebalance"
+            )
+        )
+
+        val command = slot<MoveBetweenWalletsCommand>()
+        coEvery { moveBetweenWallets.execute(capture(command)) } answers {
+            val timestamp = command.captured.timestamp
+            loaded += Movement(101L, 777L, 10L, "BTC", MovementType.TRANSFER_OUT, 0.5, null, 0.0, timestamp, "rebalance", 50L)
+            loaded += Movement(102L, 777L, 20L, "BTC", MovementType.TRANSFER_IN, 0.5, null, 0.0, timestamp, "rebalance", 50L)
+            MoveBetweenWalletsResult(50L, 101L, 102L, 0.5, 0.5)
+        }
+
+        vm.saveMovement()
+        advanceUntilIdle()
+
+        assertEquals(777L, command.captured.portfolioId)
+        assertEquals(10L, command.captured.fromWalletId)
+        assertEquals(20L, command.captured.toWalletId)
+        assertEquals("BTC", command.captured.assetId)
+        assertEquals(0.5, command.captured.quantity, 0.000001)
+        assertEquals("rebalance", command.captured.notes)
+        assertNull(vm.state.value.movementForm)
+        assertTrue(vm.state.value.rows.any { it.id == "50" && it.headline == "MetaMask → Bybit" })
+        coVerify(exactly = 1) { moveBetweenWallets.execute(any()) }
+    }
+
+    @Test
+    fun `saveMovement BETWEEN retains the form and exposes use case failures`() = runTest {
+        vm = newVm(mode = MovementMode.BETWEEN)
+        advanceUntilIdle()
+        vm.startCreate()
+        vm.changeMovementDraft(
+            vm.state.value.requireMovementForm().draft.copy(
+                walletId = 10L,
+                destinationWalletId = 20L,
+                crypto = CryptoFilter.BTC,
+                quantityText = "2"
+            )
+        )
+        coEvery { moveBetweenWallets.execute(any()) } throws MovementError.InsufficientHoldings("Sin BTC suficiente")
+
+        vm.saveMovement()
+        advanceUntilIdle()
+
+        assertNotNull(vm.state.value.movementForm)
+        assertEquals("Sin BTC suficiente", vm.state.value.error)
+        coVerify(exactly = 1) { moveBetweenWallets.execute(any()) }
+    }
+
+    @Test
     fun `saveMovement CREATE - calls registerMovement with command and re-labels id`() = runTest {
         vm = newVm(mode = MovementMode.IN, portfolioId = 777L)
         advanceUntilIdle()
@@ -502,22 +569,20 @@ class MovementsViewModelTest {
 
         vm.changeSwapDraft(
             vm.state.value.requireSwapForm().draft.copy(
-                id = 10L,
-                fromCrypto = CryptoFilter.ALGO,
-                toCrypto = CryptoFilter.AIXBT,
+                walletId = 10L,
+                fromAssetId = "ALGO",
+                toAssetId = "AIXBT",
                 fromQtyText = "5",
                 toQtyText = "1"
             )
         )
 
-        val before = vm.state.value.rows
         vm.saveSwap()
         advanceUntilIdle()
 
         val st = vm.state.value
-        assertNull(st.swapForm)
-        assertEquals(before.size + 1, st.rows.size)
-        assertEquals("10", st.rows.first().id)
+        assertNotNull(st.swapForm)
+        assertNotNull(st.error)
     }
 
     @Test
@@ -528,9 +593,9 @@ class MovementsViewModelTest {
         vm.startCreate()
         vm.changeSwapDraft(
             vm.state.value.requireSwapForm().draft.copy(
-                id = 10L,
-                fromCrypto = CryptoFilter.ALGO,
-                toCrypto = CryptoFilter.AIXBT,
+                walletId = 10L,
+                fromAssetId = "ALGO",
+                toAssetId = "AIXBT",
                 fromQtyText = "5",
                 toQtyText = "1"
             )

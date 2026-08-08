@@ -34,7 +34,8 @@ class MovementsViewModelFactory(
                 editMovement = editMovement,
                 deleteMovement = deleteMovement,
                 swapMovement = swapMovement,
-                 portfolioRepo = portfolioRepo,
+                moveBetweenWallets = moveBetweenWallets,
+                portfolioRepo = portfolioRepo,
                 walletRepo = walletRepo,
                 assetIdResolver = assetIdResolver
             ) as T

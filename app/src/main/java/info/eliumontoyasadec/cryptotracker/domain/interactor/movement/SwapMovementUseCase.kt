@@ -22,6 +22,7 @@ class SwapMovementUseCase(
         if (cmd.fromAssetId == cmd.toAssetId) throw MovementError.InvalidInput("fromAssetId y toAssetId deben ser distintos")
         if (cmd.fromQuantity <= 0.0) throw MovementError.InvalidInput("fromQuantity debe ser > 0")
         if (cmd.toQuantity <= 0.0) throw MovementError.InvalidInput("toQuantity debe ser > 0")
+        if (cmd.feeQuantity < 0.0) throw MovementError.InvalidInput("feeQuantity no puede ser negativo")
         if (cmd.timestamp <= 0L) throw MovementError.InvalidInput("timestamp inválido")
 
         // 2) Existencia y pertenencia
@@ -36,7 +37,7 @@ class SwapMovementUseCase(
         // 3) Validación holdings del asset origen
         val fromHolding = holdingRepo.findByWalletAsset(cmd.walletId, cmd.fromAssetId)
         val currentFromQty = fromHolding?.quantity ?: 0.0
-        val newFromQty = currentFromQty - cmd.fromQuantity
+        val newFromQty = currentFromQty - cmd.fromQuantity - cmd.feeQuantity
         if (newFromQty < 0.0) {
             throw MovementError.InsufficientHoldings(
                 "Holdings insuficientes (origen): actual=$currentFromQty, requerido=${cmd.fromQuantity}"
@@ -61,7 +62,7 @@ class SwapMovementUseCase(
                 type = MovementType.SELL,
                 quantity = cmd.fromQuantity,
                 price = null,
-                feeQuantity = 0.0,
+                feeQuantity = cmd.feeQuantity,
                 timestamp = cmd.timestamp,
                 notes = cmd.notes,
                 groupId = groupId
