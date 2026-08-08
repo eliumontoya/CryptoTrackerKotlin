@@ -30,10 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -72,17 +69,11 @@ fun AdminCryptosScreen(
 
     val vm: AdminCryptosViewModel =
         viewModel(factory = AdminCryptosViewModelFactory(cryptoRepository = deps.cryptoRepository))
-    var state by remember { mutableStateOf(vm.state) }
+    val state = vm.state
 
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // “binding” simple: recomponer cuando cambie la state interna
-    LaunchedEffect(Unit) {
-        vm.load()
-    }
-    LaunchedEffect(vm.state) {
-        state = vm.state
-    }
+    LaunchedEffect(Unit) { vm.load() }
 
     // Snackbar del último evento
     LaunchedEffect(state.lastActionMessage) {
@@ -95,7 +86,7 @@ fun AdminCryptosScreen(
 
         floatingActionButton = {
             FloatingActionButton(modifier = Modifier.testTag(AdminCryptoTags.ADD),
-                onClick = { vm.openCreate(); state = vm.state }) {
+                onClick = { vm.openCreate() }) {
                 Icon(Icons.Default.Add, contentDescription = "Agregar crypto")
             }
         },
@@ -139,7 +130,7 @@ fun AdminCryptosScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(4.dp)
-                                 .clickable { vm.openEdit(item); state = vm.state }
+                                 .clickable { vm.openEdit(item) }
                                 .semantics(mergeDescendants = true) {}
 
                                 .testTag(AdminCryptoTags.edit(item.symbol))
@@ -176,7 +167,7 @@ fun AdminCryptosScreen(
                                 TextButton(
                                     modifier = Modifier.testTag(AdminCryptoTags.delete(item.symbol)),
 
-                                    onClick = { vm.requestDelete(item.symbol); state = vm.state }) {
+                                    onClick = { vm.requestDelete(item.symbol) }) {
                                     Text("Eliminar")
                                 }
                             }
@@ -196,21 +187,21 @@ fun AdminCryptosScreen(
         AlertDialog(
             modifier = Modifier.testTag(AdminCryptoTags.EDITOR_DIALOG),
 
-            onDismissRequest = { vm.dismissForm(); state = vm.state },
+            onDismissRequest = { vm.dismissForm() },
             confirmButton = {
                 TextButton(        modifier = Modifier.testTag(AdminCryptoTags.SAVE),
-                    onClick = { vm.save(); state = vm.state }) { Text("Guardar") }
+                    onClick = { vm.save() }) { Text("Guardar") }
             },
             dismissButton = {
                 TextButton(        modifier = Modifier.testTag(AdminCryptoTags.CANCEL),
-                    onClick = { vm.dismissForm(); state = vm.state }) { Text("Cancelar") }
+                    onClick = { vm.dismissForm() }) { Text("Cancelar") }
             },
             title = { Text(if (state.isEditing) "Editar crypto" else "Crear crypto") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = state.draftSymbol,
-                        onValueChange = { vm.onDraftSymbolChange(it); state = vm.state },
+                        onValueChange = { vm.onDraftSymbolChange(it) },
                         label = { Text("Símbolo") },
                         enabled = !state.isEditing,
                         singleLine = true,
@@ -221,7 +212,7 @@ fun AdminCryptosScreen(
                         )
                     OutlinedTextField(
                         value = state.draftName,
-                        onValueChange = { vm.onDraftNameChange(it); state = vm.state },
+                        onValueChange = { vm.onDraftNameChange(it) },
                         label = { Text("Nombre") },
                         singleLine = true,
                         modifier = Modifier
@@ -235,7 +226,7 @@ fun AdminCryptosScreen(
                     ) {
                         Switch(
                             checked = state.draftActive,
-                            onCheckedChange = { vm.onDraftActiveChange(it); state = vm.state }
+                            onCheckedChange = { vm.onDraftActiveChange(it) }
                         )
                         Text("Activa")
                     }
@@ -253,16 +244,16 @@ fun AdminCryptosScreen(
         AlertDialog(
             modifier = Modifier.testTag(AdminCryptoTags.DELETE_DIALOG),
 
-            onDismissRequest = { vm.cancelDelete(); state = vm.state },
+            onDismissRequest = { vm.cancelDelete() },
             confirmButton = {
                 TextButton(modifier = Modifier.testTag(AdminCryptoTags.CONFIRM_DELETE),
-                    onClick = { vm.confirmDelete(); state = vm.state }) {
+                    onClick = { vm.confirmDelete() }) {
                     Text("Eliminar")
                 }
             },
             dismissButton = {
                 TextButton(modifier = Modifier.testTag(AdminCryptoTags.CANCEL_DELETE),
-                    onClick = { vm.cancelDelete(); state = vm.state }) { Text("Cancelar") }
+                    onClick = { vm.cancelDelete() }) { Text("Cancelar") }
             },
             title = { Text("Confirmar eliminación") },
             text = {

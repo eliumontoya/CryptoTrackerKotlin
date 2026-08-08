@@ -1,64 +1,103 @@
 package info.eliumontoyasadec.cryptotracker.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import info.eliumontoyasadec.cryptotracker.domain.model.MovementType
+import info.eliumontoyasadec.cryptotracker.domain.queries.PortfolioQueries
+import info.eliumontoyasadec.cryptotracker.domain.repositories.MovementRepository
+import info.eliumontoyasadec.cryptotracker.domain.repositories.PortfolioRepository
+import info.eliumontoyasadec.cryptotracker.room.repositories.PortfolioSummaryRepositoryRoom
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 
-// -------- UI models --------
-
+/** A wallet holding for the asset identified by [assetId]. */
 data class CryptoWalletRow(
+    val walletId: Long,
     val walletName: String,
     val quantity: Double
 )
 
+/** A persisted movement for the asset identified by [assetId]. */
 data class CryptoMovementRow(
-    val dateLabel: String,
-    val description: String
+    val id: Long,
+    val timestamp: Long,
+    val type: MovementType,
+    val quantity: Double,
+    val feeQuantity: Double,
+    val notes: String?
 )
 
-// -------- UI State --------
-
 data class CryptoDetailUiState(
-    val symbol: String = "",
+    /** Catalog primary key, never a display label. */
+    val assetId: String = "",
+    val isLoading: Boolean = true,
+    val isEmpty: Boolean = false,
+    val errorMessage: String? = null,
     val totalQty: Double = 0.0,
+    /** Remaining holding cost basis; this is not a live market value. */
     val totalCostUsd: Double = 0.0,
     val totalPnlUsd: Double = 0.0,
     val byWallet: List<CryptoWalletRow> = emptyList(),
     val movements: List<CryptoMovementRow> = emptyList()
 )
 
-// -------- Composable --------
-
 @Composable
 fun CryptoDetailScreen(state: CryptoDetailUiState) {
+    when {
+        state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+
+        state.errorMessage != null -> Box(
+            Modifier.fillMaxSize().padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(state.errorMessage, color = MaterialTheme.colorScheme.error)
+        }
+
+        state.isEmpty -> Box(
+            Modifier.fillMaxSize().padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("No hay datos para ${state.assetId} en el portafolio predeterminado.")
+        }
+
+        else -> CryptoDetailContent(state)
+    }
+}
+
+@Composable
+private fun CryptoDetailContent(state: CryptoDetailUiState) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+        modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Detalle: ${state.symbol}", style = MaterialTheme.typography.headlineSmall)
+        Text("Detalle: ${state.assetId}", style = MaterialTheme.typography.headlineSmall)
 
-        // Summary
         ElevatedCard {
             Column(
                 modifier = Modifier.padding(12.dp),
@@ -67,21 +106,17 @@ fun CryptoDetailScreen(state: CryptoDetailUiState) {
                 Text("Resumen", style = MaterialTheme.typography.titleMedium)
                 HorizontalDivider()
                 SummaryRow("Cantidad total", formatQty(state.totalQty))
-                SummaryRow("USD adquirido", formatUsd(state.totalCostUsd))
-                SummaryRow("P&L (fake)", formatUsd(state.totalPnlUsd))
+                SummaryRow("Costo pendiente (USD)", formatUsd(state.totalCostUsd))
+                SummaryRow("P&L realizado", formatUsd(state.totalPnlUsd))
             }
         }
 
-        // By wallet
         ElevatedCard {
             Column(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Distribución por cartera", style = MaterialTheme.typography.titleMedium)
                     Text("${state.byWallet.size}", style = MaterialTheme.typography.labelLarge)
                 }
@@ -89,29 +124,22 @@ fun CryptoDetailScreen(state: CryptoDetailUiState) {
                 if (state.byWallet.isEmpty()) {
                     Text("No hay holdings para esta crypto.")
                 } else {
-                    state.byWallet.forEach {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(it.walletName)
-                            Text(formatQty(it.quantity))
+                    state.byWallet.forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(row.walletName)
+                            Text(formatQty(row.quantity))
                         }
                     }
                 }
             }
         }
 
-        // Movements
         ElevatedCard {
             Column(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Movimientos", style = MaterialTheme.typography.titleMedium)
                     Text("${state.movements.size}", style = MaterialTheme.typography.labelLarge)
                 }
@@ -123,10 +151,11 @@ fun CryptoDetailScreen(state: CryptoDetailUiState) {
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(state.movements) { m ->
+                        items(state.movements, key = { it.id }) { movement ->
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(m.dateLabel, style = MaterialTheme.typography.labelMedium)
-                                Text(m.description)
+                                Text(formatDate(movement.timestamp), style = MaterialTheme.typography.labelMedium)
+                                Text(movementLabel(state.assetId, movement))
+                                movement.notes?.takeIf { it.isNotBlank() }?.let { Text(it) }
                             }
                             HorizontalDivider()
                         }
@@ -134,104 +163,106 @@ fun CryptoDetailScreen(state: CryptoDetailUiState) {
                 }
             }
         }
-
-        Spacer(Modifier.height(2.dp))
-        Text("(datos fake)", style = MaterialTheme.typography.labelSmall)
     }
 }
 
 @Composable
 private fun SummaryRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label)
         Text(value, style = MaterialTheme.typography.titleMedium)
     }
 }
 
-// -------- ViewModel (fake data) --------
+/**
+ * Resolves all data from the selected default portfolio. [assetId] is the catalog
+ * key (`cryptos.symbol`), so renaming a crypto cannot break an already-open route.
+ */
+class CryptoDetailViewModel(
+    private val assetId: String,
+    private val portfolios: PortfolioRepository,
+    private val queries: PortfolioQueries,
+    private val summaries: PortfolioSummaryRepositoryRoom,
+    private val movements: MovementRepository
+) : ViewModel() {
 
-class CryptoDetailViewModel(private val symbol: String) : ViewModel() {
-
-    private val _state = MutableStateFlow(buildFakeState(symbol))
+    private val normalizedAssetId = assetId.trim().uppercase(Locale.ROOT)
+    private val _state = MutableStateFlow(CryptoDetailUiState(assetId = normalizedAssetId))
     val state: StateFlow<CryptoDetailUiState> = _state.asStateFlow()
 
-    companion object {
-        fun buildFakeState(symbol: String): CryptoDetailUiState {
-            val sym = symbol.uppercase()
-            val wallets = fakeByWallet(sym)
-            val totalQty = wallets.sumOf { it.quantity }
-            return CryptoDetailUiState(
-                symbol = sym,
-                totalQty = totalQty,
-                totalCostUsd = fakeCost(sym),
-                totalPnlUsd = fakePnl(sym),
-                byWallet = wallets,
-                movements = fakeMovements(sym)
+    init {
+        viewModelScope.launch {
+            load()
+        }
+    }
+
+    private suspend fun load() {
+        try {
+            val portfolio = portfolios.getDefault()
+            if (portfolio == null || normalizedAssetId.isBlank()) {
+                _state.value = CryptoDetailUiState(
+                    assetId = normalizedAssetId,
+                    isLoading = false,
+                    isEmpty = true
+                )
+                return
+            }
+
+            val walletRows = summaries.getHoldingsByPortfolio(portfolio.portfolioId)
+                .asSequence()
+                .filter { it.assetId.equals(normalizedAssetId, ignoreCase = true) }
+                .map { CryptoWalletRow(it.walletId, it.walletName, it.quantity) }
+                .sortedBy { it.walletName.lowercase(Locale.ROOT) }
+                .toList()
+            val movementRows = movements.list(
+                portfolioId = portfolio.portfolioId,
+                assetId = normalizedAssetId
+            ).map {
+                CryptoMovementRow(
+                    id = it.id,
+                    timestamp = it.timestamp,
+                    type = it.type,
+                    quantity = it.quantity,
+                    feeQuantity = it.feeQuantity,
+                    notes = it.notes
+                )
+            }
+
+            queries.portfolioByCryptos(portfolio.portfolioId).collectLatest { rows ->
+                val summary = rows.firstOrNull {
+                    it.cryptoSymbol.equals(normalizedAssetId, ignoreCase = true)
+                }
+                _state.value = CryptoDetailUiState(
+                    assetId = normalizedAssetId,
+                    isLoading = false,
+                    isEmpty = summary == null && walletRows.isEmpty() && movementRows.isEmpty(),
+                    totalQty = summary?.quantity ?: walletRows.sumOf { it.quantity },
+                    totalCostUsd = summary?.costUsd ?: 0.0,
+                    totalPnlUsd = summary?.realizedPnlUsd ?: 0.0,
+                    byWallet = walletRows,
+                    movements = movementRows
+                )
+            }
+        } catch (error: Throwable) {
+            _state.value = CryptoDetailUiState(
+                assetId = normalizedAssetId,
+                isLoading = false,
+                errorMessage = error.message ?: "No se pudo cargar el detalle de la crypto"
             )
         }
     }
+}
 
-    class Factory(private val symbol: String) : ViewModelProvider.Factory {
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            if (modelClass.isAssignableFrom(CryptoDetailViewModel::class.java)) {
-                @Suppress("UNCHECKED_CAST")
-                return CryptoDetailViewModel(symbol) as T
-            }
-            throw IllegalArgumentException("Unknown ViewModel class")
-        }
+private fun movementLabel(assetId: String, movement: CryptoMovementRow): String {
+    val direction = when (movement.type) {
+        MovementType.SELL, MovementType.TRANSFER_OUT, MovementType.WITHDRAW, MovementType.FEE -> "-"
+        else -> "+"
     }
+    return "${movement.type.name} · $direction${formatQty(movement.quantity)} $assetId"
 }
 
-// -------- Fake helpers --------
-
-private fun fakeByWallet(symbol: String): List<CryptoWalletRow> = when (symbol) {
-    "BTC" -> listOf(
-        CryptoWalletRow("Metamask", 0.175),
-        CryptoWalletRow("ByBit", 0.075)
-    )
-    "ETH" -> listOf(
-        CryptoWalletRow("Metamask", 1.4),
-        CryptoWalletRow("ByBit", 0.6)
-    )
-    "SOL" -> listOf(
-        CryptoWalletRow("Phantom", 20.0),
-        CryptoWalletRow("Metamask", 10.0)
-    )
-    else -> emptyList()
-}
-
-private fun fakeMovements(symbol: String): List<CryptoMovementRow> = when (symbol) {
-    "BTC" -> listOf(
-        CryptoMovementRow("15 Feb 2025", "BUY · +0.10 BTC"),
-        CryptoMovementRow("18 Feb 2025", "SELL · -0.05 BTC")
-    )
-    "ETH" -> listOf(
-        CryptoMovementRow("10 Feb 2025", "BUY · +1.00 ETH"),
-        CryptoMovementRow("20 Feb 2025", "BUY · +1.00 ETH")
-    )
-    "SOL" -> listOf(
-        CryptoMovementRow("12 Feb 2025", "DEPOSIT · +20 SOL"),
-        CryptoMovementRow("14 Feb 2025", "SWAP · +10 SOL")
-    )
-    else -> emptyList()
-}
-
-private fun fakeCost(symbol: String): Double = when (symbol) {
-    "BTC" -> 9000.0
-    "ETH" -> 2500.0
-    "SOL" -> 1000.0
-    else -> 0.0
-}
-
-private fun fakePnl(symbol: String): Double = when (symbol) {
-    "BTC" -> 500.0
-    "ETH" -> 300.0
-    "SOL" -> 40.0
-    else -> 0.0
-}
+private fun formatDate(timestamp: Long): String =
+    DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault()).format(Date(timestamp))
 
 private fun formatUsd(value: Double): String = "$" + "%,.2f".format(value)
 

@@ -21,11 +21,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -41,8 +36,7 @@ fun DeleteDataScreen(
         factory = DeleteDataViewModelFactory(deps.databaseWiper)
     )
 
-    var state by remember { mutableStateOf(vm.state) }
-    LaunchedEffect(vm.state) { state = vm.state }
+    val state = vm.state
 
     Column(
         modifier = Modifier
@@ -74,7 +68,6 @@ fun DeleteDataScreen(
                     enabled = !state.loading,
                     onCheckedChange = {
                         vm.dispatch(DeleteDataAction.ToggleAll(it))
-                        state = vm.state
                     }
                 )
 
@@ -82,12 +75,11 @@ fun DeleteDataScreen(
 
                 ToggleRow(
                     title = "Movimientos",
-                    subtitle = "Borra movimientos registrados",
+                    subtitle = if (state.movementsRequired) "Necesario antes de eliminar carteras, portafolios o cryptos" else "Borra movimientos registrados",
                     checked = state.movements,
-                    enabled = !state.loading && !state.all,
+                    enabled = !state.loading && !state.all && !state.movementsRequired,
                     onCheckedChange = {
                         vm.dispatch(DeleteDataAction.ToggleMovements(it))
-                        state = vm.state
                     }
                 )
 
@@ -95,12 +87,11 @@ fun DeleteDataScreen(
 
                 ToggleRow(
                     title = "Holdings",
-                    subtitle = "Borra holdings calculados",
+                    subtitle = if (state.holdingsRequired) "Necesario antes de eliminar carteras, portafolios o cryptos" else "Borra holdings calculados",
                     checked = state.holdings,
-                    enabled = !state.loading && !state.all,
+                    enabled = !state.loading && !state.all && !state.holdingsRequired,
                     onCheckedChange = {
                         vm.dispatch(DeleteDataAction.ToggleHoldings(it))
-                        state = vm.state
                     }
                 )
 
@@ -108,12 +99,11 @@ fun DeleteDataScreen(
 
                 ToggleRow(
                     title = "Carteras",
-                    subtitle = "Borra carteras",
+                    subtitle = if (state.walletsRequired) "Necesario antes de eliminar el portafolio" else "Borra carteras",
                     checked = state.wallets,
-                    enabled = !state.loading && !state.all,
+                    enabled = !state.loading && !state.all && !state.walletsRequired,
                     onCheckedChange = {
                         vm.dispatch(DeleteDataAction.ToggleWallets(it))
-                        state = vm.state
                     }
                 )
 
@@ -126,7 +116,6 @@ fun DeleteDataScreen(
                     enabled = !state.loading && !state.all,
                     onCheckedChange = {
                         vm.dispatch(DeleteDataAction.TogglePortfolio(it))
-                        state = vm.state
                     }
                 )
 
@@ -139,7 +128,6 @@ fun DeleteDataScreen(
                     enabled = !state.loading && !state.all,
                     onCheckedChange = {
                         vm.dispatch(DeleteDataAction.ToggleCryptos(it))
-                        state = vm.state
                     }
                 )
 
@@ -152,7 +140,6 @@ fun DeleteDataScreen(
                     enabled = !state.loading && !state.all,
                     onCheckedChange = {
                         vm.dispatch(DeleteDataAction.ToggleFiat(it))
-                        state = vm.state
                     }
                 )
             }
@@ -176,7 +163,6 @@ fun DeleteDataScreen(
                     Button(
                         onClick = {
                             vm.dispatch(DeleteDataAction.RequestDelete)
-                            state = vm.state
                         },
                         enabled = !state.loading && state.anySelected,
                         modifier = Modifier.weight(1f)
@@ -212,7 +198,7 @@ fun DeleteDataScreen(
         val req = state.pendingRequest
 
         AlertDialog(
-            onDismissRequest = { vm.dispatch(DeleteDataAction.CancelConfirm); state = vm.state },
+            onDismissRequest = { vm.dispatch(DeleteDataAction.CancelConfirm) },
             title = { Text("Confirmar eliminación") },
             text = {
                 Text(buildString {
@@ -233,13 +219,13 @@ fun DeleteDataScreen(
             },
             confirmButton = {
                 Button(
-                    onClick = { vm.dispatch(DeleteDataAction.ConfirmDelete); state = vm.state },
+                    onClick = { vm.dispatch(DeleteDataAction.ConfirmDelete) },
                     enabled = !state.loading
                 ) { Text("Confirmar") }
             },
             dismissButton = {
                 OutlinedButton(
-                    onClick = { vm.dispatch(DeleteDataAction.CancelConfirm); state = vm.state },
+                    onClick = { vm.dispatch(DeleteDataAction.CancelConfirm) },
                     enabled = !state.loading
                 ) { Text("Cancelar") }
             }
@@ -275,7 +261,6 @@ fun DeleteDataScreen(
                 Button(onClick = {
                     val wasSuccess = (error == null)
                     vm.dispatch(DeleteDataAction.DismissResult)
-                    state = vm.state
                     if (wasSuccess) onClose()
                 }) { Text("OK") }
             }

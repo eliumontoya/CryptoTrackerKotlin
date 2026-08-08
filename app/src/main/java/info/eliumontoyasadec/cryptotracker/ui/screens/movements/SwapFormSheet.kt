@@ -1,4 +1,5 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package info.eliumontoyasadec.cryptotracker.ui.screens.movements
 
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -27,22 +29,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import info.eliumontoyasadec.cryptotracker.ui.screens.CryptoFilter
-import info.eliumontoyasadec.cryptotracker.ui.screens.WalletFilter
+import info.eliumontoyasadec.cryptotracker.domain.model.Wallet
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+data class SwapAssetOption(
+    val assetId: String,
+    val label: String
+)
+
 data class SwapDraft(
-    val id: String? = null,
-    val wallet: WalletFilter = WalletFilter.METAMASK,
-    val fromCrypto: CryptoFilter = CryptoFilter.ALGO,
-    val toCrypto: CryptoFilter = CryptoFilter.AIXBT,
+    val walletId: Long? = null,
+    val fromAssetId: String? = null,
+    val toAssetId: String? = null,
     val fromQtyText: String = "",
     val toQtyText: String = "",
     val feeQtyText: String = "",
+    val timestamp: Long? = null,
     val dateLabel: String = "Hoy",
     val notes: String = ""
 )
@@ -50,174 +58,172 @@ data class SwapDraft(
 @Composable
 fun SwapFormSheetContent(
     draft: SwapDraft,
-    onChange: (SwapDraft) -> Unit,
+    wallets: List<Wallet>,
+    assets: List<SwapAssetOption>,
+    onDraftChange: (SwapDraft) -> Unit,
     onCancel: () -> Unit,
     onSave: () -> Unit
 ) {
     val fromQtyRaw = draft.fromQtyText.trim()
     val toQtyRaw = draft.toQtyText.trim()
     val feeRaw = draft.feeQtyText.trim()
+    val assetIds = assets.mapTo(mutableSetOf()) { it.assetId }
 
-    val fromQtyValue = fromQtyRaw.toDoubleOrNull()
-    val toQtyValue = toQtyRaw.toDoubleOrNull()
-    val feeValue = if (feeRaw.isBlank()) 0.0 else feeRaw.toDoubleOrNull()
-
-    val fromOk = (fromQtyValue != null && fromQtyValue > 0.0)
-    val toOk = (toQtyValue != null && toQtyValue > 0.0)
-    val feeOk = (feeRaw.isBlank() || (feeValue != null && feeValue >= 0.0))
-    val pairOk = (draft.fromCrypto != draft.toCrypto)
-
-    val canSave = fromOk && toOk && feeOk && pairOk
+    val canSave =
+        draft.walletId != null &&
+            draft.fromAssetId in assetIds &&
+            draft.toAssetId in assetIds &&
+            draft.fromAssetId != draft.toAssetId &&
+            fromQtyRaw.toDoubleOrNull()?.let { it > 0.0 } == true &&
+            toQtyRaw.toDoubleOrNull()?.let { it > 0.0 } == true &&
+            (feeRaw.isBlank() || feeRaw.toDoubleOrNull()?.let { it >= 0.0 } == true)
 
     var showDatePicker by remember { mutableStateOf(false) }
-    val datePickerState = rememberDatePickerState()
-    val formatter = remember {
-        DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.getDefault())
-    }
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = draft.timestamp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(16.dp)
+            .testTag(MovementTags.SwapSheet),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Nuevo swap", style = MaterialTheme.typography.titleLarge)
-        Text("(sin wiring) Este swap generará movimientos fake.", style = MaterialTheme.typography.bodySmall)
-
         HorizontalDivider()
 
         Text("Cartera", style = MaterialTheme.typography.labelLarge)
-        ChipRow(
-            options = WalletFilter.entries.filter { it != WalletFilter.ALL },
-            selected = draft.wallet,
-            labelOf = { it.label },
-            onSelect = { onChange(draft.copy(wallet = it)) }
-        )
-
-        Text("From", style = MaterialTheme.typography.labelLarge)
-        ChipRow(
-            options = CryptoFilter.entries.filter { it != CryptoFilter.ALL },
-            selected = draft.fromCrypto,
-            labelOf = { it.label },
-            onSelect = { onChange(draft.copy(fromCrypto = it)) }
-        )
-        OutlinedTextField(
-            value = draft.fromQtyText,
-            onValueChange = { onChange(draft.copy(fromQtyText = it)) },
-            label = { Text("Cantidad From") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            isError = !fromOk,
-            supportingText = {
-                if (!fromOk) {
-                    Text(if (fromQtyRaw.isBlank()) "Requerido" else "Cantidad inválida")
+        if (wallets.isEmpty()) {
+            Text("No hay wallets disponibles. Crea una wallet primero.")
+        } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(wallets, key = { it.walletId }) { wallet ->
+                    FilterChip(
+                        modifier = Modifier.testTag(MovementTags.swapWallet(wallet.walletId)),
+                        selected = draft.walletId == wallet.walletId,
+                        onClick = { onDraftChange(draft.copy(walletId = wallet.walletId)) },
+                        label = { Text(wallet.name) }
+                    )
                 }
             }
-        )
+        }
 
-        Text("To", style = MaterialTheme.typography.labelLarge)
-        ChipRow(
-            options = CryptoFilter.entries.filter { it != CryptoFilter.ALL },
-            selected = draft.toCrypto,
-            labelOf = { it.label },
-            onSelect = { onChange(draft.copy(toCrypto = it)) }
+        HorizontalDivider()
+        Text("Activos activos del catálogo", style = MaterialTheme.typography.labelLarge)
+        if (assets.size < 2) {
+            Text("Se requieren al menos dos cryptos activas en el catálogo para registrar un swap.")
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Vendes", style = MaterialTheme.typography.labelMedium)
+                    AssetChipRow(
+                        options = assets,
+                        selectedAssetId = draft.fromAssetId,
+                        onSelect = { onDraftChange(draft.copy(fromAssetId = it)) },
+                        tagForAsset = MovementTags::swapFromAsset
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("Compras", style = MaterialTheme.typography.labelMedium)
+                    AssetChipRow(
+                        options = assets,
+                        selectedAssetId = draft.toAssetId,
+                        onSelect = { onDraftChange(draft.copy(toAssetId = it)) },
+                        tagForAsset = MovementTags::swapToAsset
+                    )
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = draft.fromQtyText,
+            onValueChange = { onDraftChange(draft.copy(fromQtyText = it)) },
+            label = { Text("Cantidad vendida") },
+            modifier = Modifier.fillMaxWidth().testTag(MovementTags.SwapFromQuantity),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
         OutlinedTextField(
             value = draft.toQtyText,
-            onValueChange = { onChange(draft.copy(toQtyText = it)) },
-            label = { Text("Cantidad To") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            isError = !toOk || !pairOk,
-            supportingText = {
-                when {
-                    !pairOk -> Text("From y To deben ser diferentes")
-                    !toOk -> Text(if (toQtyRaw.isBlank()) "Requerido" else "Cantidad inválida")
-                }
-            }
+            onValueChange = { onDraftChange(draft.copy(toQtyText = it)) },
+            label = { Text("Cantidad comprada") },
+            modifier = Modifier.fillMaxWidth().testTag(MovementTags.SwapToQuantity),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
-
         OutlinedTextField(
             value = draft.feeQtyText,
-            onValueChange = { onChange(draft.copy(feeQtyText = it)) },
-            label = { Text("Fee (qty) - opcional") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            isError = !feeOk,
-            supportingText = {
-                if (!feeOk) Text("Fee inválido")
-            }
+            onValueChange = { onDraftChange(draft.copy(feeQtyText = it)) },
+            label = { Text("Fee (opcional)") },
+            modifier = Modifier.fillMaxWidth().testTag(MovementTags.SwapFee),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
 
+        HorizontalDivider()
+        Text("Fecha", style = MaterialTheme.typography.labelLarge)
+        OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(draft.dateLabel)
+        }
         OutlinedTextField(
             value = draft.notes,
-            onValueChange = { onChange(draft.copy(notes = it)) },
-            label = { Text("Notas") },
-            modifier = Modifier.fillMaxWidth()
+            onValueChange = { onDraftChange(draft.copy(notes = it)) },
+            label = { Text("Notas (opcional)") },
+            modifier = Modifier.fillMaxWidth().testTag(MovementTags.SwapNotes)
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("Fecha: ${draft.dateLabel}", style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = { showDatePicker = true }) { Text("Elegir") }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Cancelar") }
+            Button(
+                onClick = onSave,
+                enabled = canSave,
+                modifier = Modifier.weight(1f).testTag(MovementTags.SwapFormSave)
+            ) { Text("Guardar") }
         }
+    }
 
-        if (showDatePicker) {
-            DatePickerDialog(
-                onDismissRequest = { showDatePicker = false },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            val millis = datePickerState.selectedDateMillis
-                            if (millis != null) {
-                                val localDate = Instant.ofEpochMilli(millis)
-                                    .atZone(ZoneId.systemDefault())
-                                    .toLocalDate()
-                                val label = formatter.format(localDate)
-                                onChange(draft.copy(dateLabel = label))
-                            }
-                            showDatePicker = false
+    if (showDatePicker) {
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            onDraftChange(
+                                draft.copy(
+                                    timestamp = millis,
+                                    dateLabel = formatSwapDate(millis)
+                                )
+                            )
                         }
-                    ) { Text("Aceptar") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDatePicker = false }) { Text("Cancelar") }
-                }
-            ) {
-                DatePicker(state = datePickerState)
-            }
-        }
-
-        Spacer(Modifier.height(4.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+                        showDatePicker = false
+                    }
+                ) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancelar") } }
         ) {
-            TextButton(onClick = onCancel) { Text("Cancelar") }
-            Button(onClick = onSave, enabled = canSave) { Text("Guardar swap") }
+            DatePicker(state = datePickerState)
         }
-
-        Spacer(Modifier.height(12.dp))
     }
 }
 
 @Composable
-private fun <T> ChipRow(
-    options: List<T>,
-    selected: T,
-    labelOf: (T) -> String,
-    onSelect: (T) -> Unit
+private fun AssetChipRow(
+    options: List<SwapAssetOption>,
+    selectedAssetId: String?,
+    onSelect: (String) -> Unit,
+    tagForAsset: (String) -> String
 ) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(options) { opt ->
+        items(options, key = { it.assetId }) { option ->
             FilterChip(
-                selected = opt == selected,
-                onClick = { onSelect(opt) },
-                label = { Text(labelOf(opt)) }
+                modifier = Modifier.testTag(tagForAsset(option.assetId)),
+                selected = option.assetId == selectedAssetId,
+                onClick = { onSelect(option.assetId) },
+                label = { Text(option.label) }
             )
         }
     }
+}
+
+private fun formatSwapDate(timestamp: Long): String {
+    val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd").withLocale(Locale.getDefault())
+    return Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate().format(formatter)
 }

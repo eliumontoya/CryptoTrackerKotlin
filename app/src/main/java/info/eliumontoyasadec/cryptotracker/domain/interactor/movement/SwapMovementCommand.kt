@@ -7,6 +7,7 @@ data class SwapMovementCommand(
     val toAssetId: String,
     val fromQuantity: Double,
     val toQuantity: Double,
+    val feeQuantity: Double = 0.0,
     val timestamp: Long,
     val notes: String = ""
 )

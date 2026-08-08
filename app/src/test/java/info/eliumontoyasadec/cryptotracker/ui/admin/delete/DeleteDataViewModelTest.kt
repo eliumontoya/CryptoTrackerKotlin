@@ -100,6 +100,74 @@ class DeleteDataViewModelTest {
     }
 
     @Test
+    fun `removing movements clears parent selections that require the movement foreign key`() {
+        val vm = newVm()
+
+        vm.dispatch(DeleteDataAction.ToggleMovements(false))
+
+        assertFalse(vm.state.movements)
+        assertFalse(vm.state.wallets)
+        assertFalse(vm.state.portfolio)
+        assertFalse(vm.state.cryptos)
+    }
+
+    @Test
+    fun `selecting crypto includes movement and holding dependencies in the delete request`() {
+        val vm = newVm()
+        vm.state = vm.state.copy(
+            wallets = false,
+            cryptos = false,
+            movements = false,
+            holdings = false,
+            portfolio = false
+        )
+
+        vm.dispatch(DeleteDataAction.ToggleCryptos(true))
+        vm.dispatch(DeleteDataAction.RequestDelete)
+
+        assertEquals(
+            DeleteRequest(
+                all = false,
+                wallets = false,
+                cryptos = true,
+                fiat = true,
+                movements = true,
+                holdings = true,
+                portfolio = false
+            ),
+            vm.state.pendingRequest
+        )
+    }
+
+    @Test
+    fun `selecting portfolio includes wallet and child dependencies in the delete request`() {
+        val vm = newVm()
+        vm.state = vm.state.copy(
+            wallets = false,
+            cryptos = false,
+            movements = false,
+            holdings = false,
+            portfolio = false
+        )
+
+        vm.dispatch(DeleteDataAction.TogglePortfolio(true))
+        vm.dispatch(DeleteDataAction.RequestDelete)
+
+        assertEquals(
+            DeleteRequest(
+                all = false,
+                wallets = true,
+                cryptos = false,
+                fiat = true,
+                movements = true,
+                holdings = true,
+                portfolio = true
+            ),
+            vm.state.pendingRequest
+        )
+    }
+
+    @Test
     fun `request delete - opens confirm and sets pending request`() {
         val vm = newVm()
 

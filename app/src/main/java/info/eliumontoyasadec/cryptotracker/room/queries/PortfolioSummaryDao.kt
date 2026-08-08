@@ -41,6 +41,8 @@ interface PortfolioSummaryDao {
             w.walletId AS walletId,
             w.name AS walletName,
             COUNT(DISTINCT h.assetId) AS totalDistinctCryptos,
+            COALESCE(SUM(h.costUsd), 0.0) AS investedUsd,
+            COALESCE(SUM(h.realizedPnlUsd), 0.0) AS realizedPnlUsd,
             MAX(h.updatedAt) AS lastUpdatedAt
         FROM wallets w
         LEFT JOIN holdings h ON h.walletId = w.walletId
@@ -61,6 +63,8 @@ interface PortfolioSummaryDao {
             h.assetId AS assetId,
             c.name AS cryptoName,
             h.quantity AS quantity,
+            h.costUsd AS costUsd,
+            h.realizedPnlUsd AS realizedPnlUsd,
             h.updatedAt AS updatedAt
         FROM wallets w
         INNER JOIN holdings h ON h.walletId = w.walletId
@@ -81,6 +85,8 @@ interface PortfolioSummaryDao {
             h.assetId AS assetId,
             c.name AS cryptoName,
             h.quantity AS quantity,
+            h.costUsd AS costUsd,
+            h.realizedPnlUsd AS realizedPnlUsd,
             h.updatedAt AS updatedAt
         FROM wallets w
         INNER JOIN holdings h ON h.walletId = w.walletId

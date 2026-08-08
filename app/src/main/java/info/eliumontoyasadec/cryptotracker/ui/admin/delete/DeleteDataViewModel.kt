@@ -2,6 +2,9 @@ package info.eliumontoyasadec.cryptotracker.ui.admin.delete
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import info.eliumontoyasadec.cryptotracker.data.seed.DeleteRequest
 import info.eliumontoyasadec.cryptotracker.data.seed.DeleteResult
 import info.eliumontoyasadec.cryptotracker.data.seed.DatabaseWiper
@@ -28,6 +31,20 @@ data class DeleteDataUiState(
 ) {
     val anySelected: Boolean
         get() = all || cryptos || wallets || fiat || movements || holdings || portfolio
+
+    /**
+     * Movements use NO_ACTION foreign keys to wallets and cryptos, so a parent
+     * cannot be deleted while its movement rows remain. Holdings cascade, but
+     * including them in the request keeps the result counters truthful.
+     */
+    val movementsRequired: Boolean
+        get() = all || wallets || portfolio || cryptos
+
+    val holdingsRequired: Boolean
+        get() = all || wallets || portfolio || cryptos
+
+    val walletsRequired: Boolean
+        get() = all || portfolio
 }
 
 sealed interface DeleteDataAction {
@@ -50,8 +67,7 @@ class DeleteDataViewModel(
     private val wiper: DatabaseWiper
 ) : ViewModel() {
 
-    var state: DeleteDataUiState = DeleteDataUiState()
-        private set
+    var state by mutableStateOf(DeleteDataUiState())
 
     fun dispatch(action: DeleteDataAction) {
         when (action) {
@@ -72,11 +88,11 @@ class DeleteDataViewModel(
                 }
             }
 
-            is DeleteDataAction.ToggleMovements -> state = state.copy(movements = action.value)
-            is DeleteDataAction.ToggleHoldings -> state = state.copy(holdings = action.value)
-            is DeleteDataAction.ToggleWallets -> state = state.copy(wallets = action.value)
-            is DeleteDataAction.TogglePortfolio -> state = state.copy(portfolio = action.value)
-            is DeleteDataAction.ToggleCryptos -> state = state.copy(cryptos = action.value)
+            is DeleteDataAction.ToggleMovements -> toggleMovements(action.value)
+            is DeleteDataAction.ToggleHoldings -> toggleHoldings(action.value)
+            is DeleteDataAction.ToggleWallets -> toggleWallets(action.value)
+            is DeleteDataAction.TogglePortfolio -> togglePortfolio(action.value)
+            is DeleteDataAction.ToggleCryptos -> toggleCryptos(action.value)
             is DeleteDataAction.ToggleFiat -> state = state.copy(fiat = action.value)
 
             DeleteDataAction.RequestDelete -> openConfirm()
@@ -87,6 +103,49 @@ class DeleteDataViewModel(
                 state = state.copy(showResult = false, lastResult = null, lastError = null)
             }
         }
+    }
+
+    private fun toggleMovements(value: Boolean) {
+        state = if (value) state.copy(movements = true) else state.copy(
+            movements = false,
+            wallets = false,
+            portfolio = false,
+            cryptos = false
+        )
+    }
+
+    private fun toggleHoldings(value: Boolean) {
+        state = if (value) state.copy(holdings = true) else state.copy(
+            holdings = false,
+            wallets = false,
+            portfolio = false,
+            cryptos = false
+        )
+    }
+
+    private fun toggleWallets(value: Boolean) {
+        state = if (value) state.copy(
+            wallets = true,
+            movements = true,
+            holdings = true
+        ) else state.copy(wallets = false, portfolio = false)
+    }
+
+    private fun togglePortfolio(value: Boolean) {
+        state = if (value) state.copy(
+            portfolio = true,
+            wallets = true,
+            movements = true,
+            holdings = true
+        ) else state.copy(portfolio = false)
+    }
+
+    private fun toggleCryptos(value: Boolean) {
+        state = if (value) state.copy(
+            cryptos = true,
+            movements = true,
+            holdings = true
+        ) else state.copy(cryptos = false)
     }
 
     private fun buildRequest(): DeleteRequest = DeleteRequest(

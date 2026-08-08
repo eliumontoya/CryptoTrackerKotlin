@@ -2,6 +2,9 @@ package info.eliumontoyasadec.cryptotracker.ui.admin.cryptos
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import info.eliumontoyasadec.cryptotracker.domain.interactor.crypto.DeleteCryptoCommand
 import info.eliumontoyasadec.cryptotracker.domain.interactor.crypto.DeleteCryptoUseCase
 import info.eliumontoyasadec.cryptotracker.domain.interactor.crypto.GetAllCryptosUseCase
@@ -33,7 +36,7 @@ class AdminCryptosViewModel(
     private val deleteCrypto: DeleteCryptoUseCase
 ) : ViewModel() {
 
-    var state: AdminCryptosState = AdminCryptosState()
+    var state by mutableStateOf(AdminCryptosState())
 
     fun load() {
         viewModelScope.launch {
